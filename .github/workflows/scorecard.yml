@@ -19,6 +19,6 @@ jobs:
       id-token: write
       contents: read
       actions: read
-    uses: vhco-pro/.github/.github/workflows/reusable-scorecard.yml@e03ad61274b2bf0738b36ed67dff1c376321fb64 # v1.2.4
+    uses: vhco-pro/.github/.github/workflows/reusable-scorecard.yml@0f4298beb8a4c0b838db37fe1d2592d0c3c07fb1 # v1.2.6
     with:
       publish_results: true
