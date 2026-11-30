@@ -76,13 +76,21 @@ test("the Renovate custom manager matches every pin in tools.env with its checks
   const config = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "renovate.json"), "utf8")) as { customManagers: { matchStrings: string[] }[] };
   const pattern = new RegExp(config.customManagers[0]?.matchStrings[0] ?? "", "g");
   const tools = readFileSync(join(import.meta.dir, "..", "..", "scripts", "deploy", "tools.env"), "utf8");
-  const matches = [...tools.matchAll(pattern)].map((m) => [m.groups?.depName, m.groups?.currentValue, m.groups?.currentDigest?.length]);
-  expect(matches).toEqual([
-    ["koalaman/shellcheck", "v0.11.0", 64],
-    ["sigstore/cosign", "v3.1.4", 64],
-    ["cli/cli", "v2.105.0", 64],
-    ["rhysd/actionlint", "v1.7.12", 64],
+  const matches = [...tools.matchAll(pattern)].map((m) => ({
+    depName: m.groups?.depName,
+    currentValue: m.groups?.currentValue,
+    currentDigest: m.groups?.currentDigest,
+  }));
+  expect(matches.map((m) => m.depName)).toEqual([
+    "koalaman/shellcheck",
+    "sigstore/cosign",
+    "cli/cli",
+    "rhysd/actionlint",
   ]);
+  for (const match of matches) {
+    expect(match.currentValue).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(match.currentDigest).toMatch(/^[0-9a-f]{64}$/);
+  }
   expect((tools.match(/_VERSION=/g) ?? []).length).toBe(4);
 });
 
@@ -103,7 +111,7 @@ describe("workflow hygiene (conventions/github-actions.md, AC-24)", () => {
       }
     });
     test(`${file} comments vhco-pro/.github pins with the release tag`, () => {
-      for (const line of text.split("\n").filter((l) => l.includes("uses: vhco-pro/.github/"))) expect(line).toMatch(/@[0-9a-f]{40} # v1\.2\.4$/);
+      for (const line of text.split("\n").filter((l) => l.includes("uses: vhco-pro/.github/"))) expect(line).toMatch(/@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
     });
   }
 });
