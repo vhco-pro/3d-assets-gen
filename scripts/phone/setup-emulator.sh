@@ -89,7 +89,7 @@ fi
 
 # ---- the AVD ------------------------------------------------------------------------------------------
 
-if "$EMULATOR" -list-avds 2>/dev/null | grep -qx "$AVD"; then
+if grep -qx "$AVD" < <("$EMULATOR" -list-avds 2>/dev/null); then
   report_skip "AVD $AVD already exists"
 else
   echo no | "$AVDMANAGER" create avd -n "$AVD" -k "$SYSTEM_IMAGE" -d pixel_7 > "$CACHE/avdmanager.log" 2>&1 || fail "avdmanager could not create $AVD (see $CACHE/avdmanager.log)"
@@ -119,7 +119,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if "$ADB" shell pm list packages com.google.ar.core | grep -q "com.google.ar.core" && "$ADB" shell dumpsys package com.google.ar.core | grep -q "versionName=${ARCORE_VERSION%.*}\."; then
+if grep -q "com.google.ar.core" < <("$ADB" shell pm list packages com.google.ar.core) && grep -q "versionName=${ARCORE_VERSION%.*}\." < <("$ADB" shell dumpsys package com.google.ar.core); then
   report_skip "Google Play Services for AR ${ARCORE_VERSION} already installed"
 else
   apk="$CACHE/$ARCORE_APK"
