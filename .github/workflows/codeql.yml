@@ -20,7 +20,7 @@ jobs:
       security-events: write
       contents: read
       actions: read
-    uses: vhco-pro/.github/.github/workflows/reusable-codeql-js.yml@0f4298beb8a4c0b838db37fe1d2592d0c3c07fb1 # v1.2.6
+    uses: vhco-pro/.github/.github/workflows/reusable-codeql-js.yml@2a656bf728d45570e5fb75b91348918f8e3119d0 # v1.2.7
     with:
       # Python covers scripts/generate_3d.py and the golden dump helper.
       languages: javascript-typescript,python
@@ -30,4 +30,4 @@ jobs:
       security-events: write
       contents: read
       actions: read
-    uses: vhco-pro/.github/.github/workflows/reusable-codeql-actions.yml@0f4298beb8a4c0b838db37fe1d2592d0c3c07fb1 # v1.2.6
+    uses: vhco-pro/.github/.github/workflows/reusable-codeql-actions.yml@2a656bf728d45570e5fb75b91348918f8e3119d0 # v1.2.7
