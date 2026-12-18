@@ -62,7 +62,7 @@ s4="$(state)"; log "state after rollback: $s4"
 check "current.json names ${FIRST}" test "$(field "$s4" current)" = "$FIRST"
 check ".env names ${FIRST}" test "$(field "$s4" env)" = "${IMAGE_REPO}:${FIRST}"
 check "health reports ${FIRST} at ${FIRST_COMMIT:0:12}" test "$(field "$s4" health)" = "${FIRST} ${FIRST_COMMIT}"
-check "job rows intact after the rollback" test "$(field "$s4" jobs)" = "$(field "$s1" jobs)"
+check "job rows intact after the rollback" test "$(field "$s4" jobs)" = "$(field "$s3" jobs)"
 
 deploy "$SECOND"
 report_step "Logon recovery: compose down, remove the ${SECOND} image, start AssetStudio-Logon"

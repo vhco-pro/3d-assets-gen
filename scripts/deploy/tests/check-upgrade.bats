@@ -12,6 +12,7 @@ setup() {
 #!/usr/bin/env bash
 old="$(cat "$STATE/current")"
 if [[ "$old" != "$1" ]]; then echo "$old" > "$STATE/previous"; elif [[ -n "${STUB_RERUN_CLEARS:-}" ]]; then : > "$STATE/previous"; fi
+[[ -n "${STUB_JOBS_CHANGE_ON_RERUN:-}" && "$old" == "$1" ]] && echo "26:def" > "$STATE/jobs"
 [[ -n "${STUB_CONFIG_CHANGES:-}" && -n "$old" ]] && echo "cfg-$1" > "$STATE/config"
 echo "$1" > "$STATE/current"
 STUB
@@ -20,6 +21,7 @@ STUB
 prev="$(cat "$STATE/previous")"
 echo "› Reloading ghcr.io/vhco-pro/3d-assets-gen:${prev}"
 echo "$prev" > "$STATE/current"; : > "$STATE/previous"
+if [[ -n "${STUB_ROLLBACK_DROPS_JOBS:-}" ]]; then echo "0:empty" > "$STATE/jobs"; fi
 STUB
   cat > "$BIN/ssh" <<'STUB'
 #!/usr/bin/env bash
@@ -70,6 +72,20 @@ STUB
   run "$DEPLOY/check-upgrade.sh" 1.0.0 1.0.1
   [ "$status" -eq 1 ]
   [[ "$output" == *"Failed: rerun keeps 1.0.0 as the previous version"* ]]
+}
+
+@test "jobs submitted before the rollback still pass the rollback check" {
+  export STUB_JOBS_CHANGE_ON_RERUN=1
+  run "$DEPLOY/check-upgrade.sh" 1.0.0 1.0.1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Passed: job rows intact after the rollback"* ]]
+}
+
+@test "a rollback that changes the job rows fails" {
+  export STUB_JOBS_CHANGE_ON_RERUN=1 STUB_ROLLBACK_DROPS_JOBS=1
+  run "$DEPLOY/check-upgrade.sh" 1.0.0 1.0.1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Failed: job rows intact after the rollback"* ]]
 }
 
 @test "no recovery after the logon task fails" {
