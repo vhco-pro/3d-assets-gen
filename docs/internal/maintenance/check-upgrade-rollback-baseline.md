@@ -21,8 +21,16 @@ Required checks: `bunx bats scripts/deploy/tests/check-upgrade.bats` (all tests 
 
 ## Reviews
 
-Pending independent maintenance review.
+### R-1
+
+Target: `b846d53dff07e40969f9a214d4364a175e644bac`
+Model: unknown
+Isolation: procedural
+
+```text
+NO FINDINGS
+```
 
 ## State
 
-review pending: required checks passed locally; awaiting independent maintenance review.
+locally complete: required checks (`bunx bats scripts/deploy/tests/check-upgrade.bats` and `shellcheck -x scripts/deploy/check-upgrade.sh`) passed and independent maintenance review R-1 returned no findings for `b846d53dff07e40969f9a214d4364a175e644bac`. Stopped at the publication boundary (no push or PR without explicit publication request).
