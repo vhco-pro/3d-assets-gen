@@ -1,15 +1,45 @@
-// The phone layout below 1024 pixels: a top bar with the screen title, one screen at a time, and a fixed bottom
-// tab bar with Create, Queue and Library (feature document asset-studio-mobile, Design > Layout and navigation).
-import { Images, ListOrdered, SquarePen } from "lucide-react";
+// Desktop section links and the phone shell share the same workspace labels and icons.
+import { ArrowLeft, Box, Images, ListOrdered, SquarePen } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import type { Job } from "./api.ts";
 import { ErrorText, label, plural, qualityText, useSelection } from "./common.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
-import { tabHref, type Tab } from "./nav.ts";
+import { TABS, tabHref, type Tab } from "./nav.ts";
 
 const TITLES: Record<Tab, string> = { create: "Create", queue: "Queue", library: "Library" };
 const ICONS: Record<Tab, typeof Images> = { create: SquarePen, queue: ListOrdered, library: Images };
+
+const SECTION_IDS: Record<Tab, string> = { create: "workspace-title", queue: "queue-heading", library: "library-heading" };
+
+export function Brand(): ReactNode {
+  return (
+    <div className="studio-brand">
+      <span className="studio-mark"><Box size={18} aria-hidden="true" /></span>
+      <span>Asset Studio</span>
+    </div>
+  );
+}
+
+export function WorkspaceRail({ status }: { status: ReactNode }): ReactNode {
+  return (
+    <aside className="workspace-rail">
+      <Brand />
+      <nav aria-label="Workspace sections" className="workspace-nav">
+        {TABS.map((tab) => {
+          const Icon = ICONS[tab];
+          return (
+            <a key={tab} href={`#${SECTION_IDS[tab]}`}>
+              <Icon size={17} aria-hidden="true" />
+              <span>{TITLES[tab]}</span>
+            </a>
+          );
+        })}
+      </nav>
+      {status && <footer className="workspace-status">{status}</footer>}
+    </aside>
+  );
+}
 
 function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void }): ReactNode {
   const click = (tab: Tab) => (e: MouseEvent<HTMLAnchorElement>): void => {
@@ -20,13 +50,12 @@ function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void })
   };
   return (
     <nav aria-label="Screens" className="tabbar">
-      {(["create", "queue", "library"] as const).map((tab) => {
+      {TABS.map((tab) => {
         const Icon = ICONS[tab];
         const on = tab === current;
         return (
           <a key={tab} href={tabHref(tab)} aria-current={on ? "page" : undefined} data-tab={tab} onClick={click(tab)}>
-            {on && <span data-accent="" aria-hidden="true" />}
-            <Icon size={22} strokeWidth={on ? 2 : 1.6} aria-hidden="true" />
+            <span className="tab-icon" data-accent={on ? "" : undefined}><Icon size={20} strokeWidth={on ? 2 : 1.7} aria-hidden="true" /></span>
             <span>{TITLES[tab]}</span>
           </a>
         );
@@ -41,13 +70,14 @@ export function PhoneShell({ tab, onTab, onAssetBack, banners, children }: { tab
     <div className="phone">
       <header className="phone-top">
         {onAssetBack ? (
-          <Button type="button" variant="ghost" size="lg" className="-ml-3 px-3 text-base" onClick={onAssetBack}>‹ Library</Button>
-        ) : (
-          <h1 className="text-[1.2rem] font-semibold tracking-tight">{TITLES[tab]}</h1>
-        )}
+          <Button type="button" variant="ghost" size="lg" className="-ml-3 px-3" onClick={onAssetBack}><ArrowLeft aria-hidden="true" /> Library</Button>
+        ) : <Brand />}
       </header>
-      {banners}
-      <main className="phone-main">{children}</main>
+      <main className="phone-main">
+        {!onAssetBack && <h1 className="workspace-title">{TITLES[tab]}</h1>}
+        {banners}
+        {children}
+      </main>
       <TabBar current={tab} onTab={onTab} />
     </div>
   );
@@ -83,21 +113,23 @@ export function PhoneLibrary({ jobs, onOpen }: { jobs: Job[]; onOpen: (job: Job)
       )}
       <ul className="phone-tiles">
         {jobs.map((j) => (
-          <li key={j.id} className="grid min-w-0 content-start gap-1.5" data-testid="asset" data-job-id={j.id}>
+          <li key={j.id} className="mobile-asset" data-testid="asset" data-job-id={j.id}>
             {selecting ? (
               <label className="relative block cursor-pointer">
-                <img src={`/api/assets/${j.id}/thumb`} alt={label(j)} width={256} height={256} loading="lazy" className="stage aspect-square w-full rounded-md object-contain" />
+                <img src={`/api/assets/${j.id}/thumb`} alt={label(j)} width={256} height={256} loading="lazy" className="stage aspect-square w-full object-contain" />
                 <span className="absolute top-1 left-1 grid size-11 place-items-center">
                   <Checkbox checked={sel.isSelected(j.id)} onCheckedChange={(c) => { sel.toggle(j.id, c === true); }} aria-label={`Select ${label(j)}`} />
                 </span>
               </label>
             ) : (
-              <button type="button" className="stage block aspect-square w-full overflow-hidden rounded-md" aria-label={`Open ${label(j)}`} onClick={() => { onOpen(j); }}>
+              <button type="button" className="stage block aspect-square w-full overflow-hidden" aria-label={`Open ${label(j)}`} onClick={() => { onOpen(j); }}>
                 <img src={`/api/assets/${j.id}/thumb`} alt="" width={256} height={256} loading="lazy" className="size-full object-contain" />
               </button>
             )}
-            <span data-testid="prompt-text" className="prompt clamp text-[.95rem]" title={label(j)}>{label(j)}</span>
-            <span className="text-sm text-muted-foreground">{qualityText(j)}</span>
+            <div className="grid gap-1 p-3">
+              <span data-testid="prompt-text" className="prompt clamp text-[.95rem] font-medium" title={label(j)}>{label(j)}</span>
+              <span className="text-sm text-muted-foreground">{qualityText(j)}</span>
+            </div>
           </li>
         ))}
       </ul>

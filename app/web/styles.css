@@ -3,54 +3,39 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* VH Midnight (guides/vh-midnight.md at the pinned docs revision): the guide's token block, every name
-   prefixed vh- so it never collides with shadcn/ui's variables, which are mapped onto it below. */
+/* Asset Studio follows the Content Intelligence Studio workspace palette. */
 :root {
   color-scheme: dark;
-  /* Page gradient stops */
-  --vh-bg-0: #020814; --vh-bg-1: #061229; --vh-bg-2: #0b1f45;
-  /* Grouped content over the gradient */
-  --vh-card: rgba(255,255,255,.045); --vh-card-line: rgba(255,255,255,.10);
-  /* Text: main, secondary, faint (see contrast notes) */
-  --vh-ink: #eaf0ff; --vh-ink-dim: #9fb2d8; --vh-ink-faint: #7487ae;
-  /* Links, focus and selection; semantic states */
-  --vh-accent: #4f8cff; --vh-ok: #34d39c; --vh-warn: #f5b544; --vh-danger: #ff6b6b;
-  /* Buttons and inputs */
-  --vh-control-bg: rgba(255,255,255,.07); --vh-control-bg-hover: rgba(255,255,255,.13);
-  --vh-control-line: rgba(255,255,255,.18); --vh-input-bg: rgba(0,0,0,.22);
-  --vh-on-ok: #04241a; --vh-on-accent: #04122e;
-  --vh-radius-card: 12px; --vh-radius-control: 8px; --vh-radius-badge: 6px;
-  --vh-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  /* Local additions: a control border strong enough for 3:1 against cards (the guide's contrast notes),
-     and the light text tints for coloured badges and messages. */
-  --vh-control-line-strong: rgba(255,255,255,.4);
-  --vh-tint-accent: #b9d1ff; --vh-tint-ok: #a7f0d2; --vh-tint-warn: #ffdd9e; --vh-tint-danger: #ffc4c4;
+  --background: #090b0d;
+  --foreground: #f4f4f5;
+  --card: #101316;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #78abff;
+  --primary-foreground: #091422;
+  --secondary: #181c20;
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --muted-foreground: #a4acb5;
+  --accent: #20262d;
+  --accent-foreground: var(--foreground);
+  --destructive: #ff6b6b;
+  --border: #282d33;
+  --input: #646d77;
+  --ring: var(--primary);
+  --radius: 8px;
+  --vh-control-bg: #171b20;
+  --vh-control-bg-hover: #232a33;
+  --vh-ink-dim: var(--muted-foreground);
+  --vh-tint-accent: #b9d1ff;
+  --vh-tint-ok: #a7f0d2;
+  --vh-tint-warn: #ffdd9e;
+  --vh-tint-danger: #ffc4c4;
+  --vh-radius-card: 12px;
+  --vh-radius-badge: 6px;
+  --vh-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Adwaita Sans", system-ui, sans-serif;
   --vh-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
-}
-
-/* shadcn/ui's theme variables, mapped onto the VH Midnight tokens (Design > Page). The page sets .dark on
-   <html>, so the components' dark: variants apply. */
-:root {
-  --radius: var(--vh-radius-control);
-  --background: var(--vh-bg-0);
-  --foreground: var(--vh-ink);
-  --card: var(--vh-card);
-  --card-foreground: var(--vh-ink);
-  --popover: var(--vh-card);
-  --popover-foreground: var(--vh-ink);
-  --primary: var(--vh-accent);
-  --primary-foreground: var(--vh-on-accent);
-  --secondary: var(--vh-control-bg);
-  --secondary-foreground: var(--vh-ink);
-  --muted: var(--vh-control-bg);
-  --muted-foreground: var(--vh-ink-dim);
-  --accent: var(--vh-control-bg-hover);
-  --accent-foreground: var(--vh-ink);
-  --destructive: var(--vh-danger);
-  --border: var(--vh-card-line);
-  /* Control borders need 3:1 against cards; the guide's --control-line measures under 2:1. */
-  --input: var(--vh-control-line-strong);
-  --ring: var(--vh-accent);
 }
 
 @theme inline {
@@ -72,8 +57,6 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-vh-ok: var(--vh-ok);
-  --color-vh-on-ok: var(--vh-on-ok);
   --color-vh-ink-dim: var(--vh-ink-dim);
   --color-vh-control-bg: var(--vh-control-bg);
   --color-vh-control-bg-hover: var(--vh-control-bg-hover);
@@ -88,28 +71,37 @@
    person's text scaling (asset-studio-mobile, the emulator's 200 percent check). Let the browser scale text. */
 html { -webkit-text-size-adjust: auto; text-size-adjust: auto; }
 body {
-  min-height: 100vh; margin: 0; color: var(--vh-ink);
-  font: 15px/1.55 var(--vh-font-sans);
-  background: linear-gradient(160deg, var(--vh-bg-0) 0%, var(--vh-bg-1) 48%, var(--vh-bg-2) 100%);
-  background-attachment: fixed;
+  min-height: 100vh;
+  margin: 0;
+  color: var(--foreground);
+  font: 15px/1.5 var(--vh-font-sans);
+  background: var(--background);
   -webkit-tap-highlight-color: transparent;
 }
-* { box-sizing: border-box; }
-#library-heading { scroll-margin-top: 1rem; }
 h1, h2, h3 { margin: 0; font-weight: 650; line-height: 1.25; text-wrap: balance; }
 h2 { font-size: 1.05rem; }
 p { margin: 0; }
-::selection { background: rgba(79,140,255,.35); }
-
-/* ---- base ------------------------------------------------------------------------------------- */
-:focus-visible { outline: 2px solid var(--vh-accent); outline-offset: 2px; }
-::selection { background: rgba(79,140,255,.35); }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+::selection { background: rgb(120 171 255 / .35); }
 .mono { font-family: var(--vh-font-mono); }
-.skip { position: absolute; left: 1rem; top: -3rem; z-index: 60; padding: .5rem .8rem; border-radius: var(--vh-radius-control); background: var(--vh-bg-2); color: var(--vh-ink); border: 1px solid var(--vh-control-line-strong); }
-.skip:focus { top: .75rem; }
-#library-heading { scroll-margin-top: 1rem; }
+.skip {
+  position: fixed;
+  inset: .5rem auto auto 1rem;
+  z-index: 60;
+  padding: .65rem .85rem;
+  transform: translateY(-150%);
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.skip:focus { transform: none; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .prompt { max-width: 80ch; overflow-wrap: anywhere; }
+[data-slot="input"], [data-slot="textarea"] {
+  background: var(--background);
+  box-shadow: none;
+}
+[data-slot="progress"] { background: var(--secondary); }
 
 /* ---- badges, banners and messages (exact recipes, Design > Page) --------------------------------- */
 [data-badge] {
@@ -126,50 +118,241 @@ p { margin: 0; }
 [data-error] { display: flex; gap: .45rem; align-items: flex-start; color: var(--vh-tint-danger); overflow-wrap: anywhere; }
 [data-error] svg { flex: none; margin-top: .2rem; }
 
-/* ---- layout ------------------------------------------------------------------------------------ */
-.layout { display: grid; gap: 1.25rem; padding: 1rem; max-width: 90rem; margin: 0 auto; grid-template-columns: minmax(0, 1fr); align-items: start; }
-@media (min-width: 1024px) {
-  .layout { grid-template-columns: minmax(18rem, 380px) minmax(0, 1fr); padding: 1.5rem; gap: 1.5rem; }
-  /* The limit leaves room for the header above it before the page scrolls, so Generate is always reachable. */
-  .composer { position: sticky; top: 1rem; max-height: calc(100dvh - 6rem); overflow-y: auto; overscroll-behavior: contain; }
+/* Desktop workspace */
+.workspace {
+  --rail-width: clamp(10.75rem, 15vw, 14rem);
+  --gutter: clamp(1.25rem, 2.4vw, 2.75rem);
+  --bar-height: 3.75rem;
+  display: grid;
+  min-height: 100dvh;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
 }
-.assets { display: grid; gap: .9rem; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 390px) { .assets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1100px) { .assets { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); } }
-.asset { content-visibility: auto; contain-intrinsic-size: auto 22rem; }
-/* The stage: each asset sits under a soft overhead light, like a model on a turntable. */
-.stage { background: radial-gradient(120% 90% at 50% 18%, rgba(159,178,216,.22), rgba(6,18,41,.4) 55%, rgba(2,8,20,.85)); }
-.stage:hover { box-shadow: inset 0 0 0 1px var(--vh-accent); }
-.preview-stage { background: radial-gradient(120% 90% at 50% 18%, rgba(159,178,216,.2), rgba(6,18,41,.5) 60%, rgba(2,8,20,.9)); }
+.workspace-rail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  height: 100dvh;
+  flex-direction: column;
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--border);
+}
+.studio-brand {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+.studio-mark {
+  display: grid;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 1px solid #3e567a;
+  border-radius: var(--radius);
+  background: #192940;
+  color: #b9d1ff;
+}
+.workspace-rail .studio-brand, .workspace-bar {
+  display: flex;
+  min-height: var(--bar-height);
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+.workspace-rail .studio-brand { flex: none; padding: 0 1rem; }
+.workspace-nav { display: grid; gap: .25rem; padding: .8rem .65rem; }
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 2.75rem;
+  padding: .5rem .75rem;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: .875rem;
+  font-weight: 550;
+}
+.workspace-nav a:is(:hover, :focus-visible) { background: var(--accent); color: var(--foreground); }
+.workspace-nav svg { color: var(--primary); }
+.workspace-status {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  padding: .85rem 1rem;
+  color: var(--muted-foreground);
+  font-size: .875rem;
+}
+.connection-dot {
+  width: .42rem;
+  height: .42rem;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.workspace-body { min-width: 0; }
+.workspace-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  padding: .65rem var(--gutter);
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: .875rem;
+}
+.workspace-notifications label { font-weight: 500; }
+.workspace-main {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 90rem;
+  padding: clamp(1.5rem, 2.5vw, 2.75rem) var(--gutter) 3rem;
+  margin-inline: auto;
+}
+.workspace-heading { display: grid; gap: .35rem; }
+.workspace-heading p { color: var(--muted-foreground); }
+.workspace-title {
+  font-size: clamp(1.75rem, 3vw, 2.4rem);
+  font-weight: 650;
+  letter-spacing: -.045em;
+}
+.workspace :is([tabindex="-1"], button, a, input, textarea) { scroll-margin-block: calc(var(--bar-height) + 1.5rem) 1rem; }
+.layout {
+  display: grid;
+  gap: clamp(1rem, 1.6vw, 1.5rem);
+  grid-template-columns: minmax(17.5rem, min(35%, 25rem)) minmax(0, 1fr);
+  align-items: start;
+}
+.panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem .75rem;
+  min-height: 3.4rem;
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.composer-form { display: grid; gap: .9rem; padding: 1rem; }
+.generation-settings { container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr)); gap: .9rem .8rem; }
+.generation-settings > div { min-width: 0; }
+.generation-settings input[type="number"] { width: 3.2rem; }
+.quality-control {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .25rem;
+  padding: .25rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+@container (max-width: 16.5rem) {
+  .quality-control { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.quality-control .quality-option { width: 100%; padding-inline: .25rem; }
+.quality-control .quality-option[data-state="on"] { background: #223653; color: #d8e8ff; }
+.upload-zone {
+  position: relative;
+  display: grid;
+  min-height: 4.5rem;
+  cursor: pointer;
+  place-items: center;
+  align-content: center;
+  gap: .25rem;
+  padding: .65rem;
+  border: 1px dashed var(--input);
+  border-radius: var(--radius);
+  background: var(--background);
+  text-align: center;
+}
+.upload-zone:hover, .upload-zone[data-over] { border-color: var(--ring); background: var(--accent); }
+.upload-zone:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.photo-shortcuts { display: none; }
+@media (any-pointer: coarse) { .photo-shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } }
+
+.assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+  gap: .85rem;
+  padding: 1rem;
+}
+.assets:empty { padding: 0; }
+.asset, .mobile-asset {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  border: 1px solid var(--border);
+  border-radius: var(--vh-radius-card);
+  background: var(--card);
+}
+.asset { content-visibility: auto; contain-intrinsic-size: auto 21rem; }
+.asset-info { display: grid; gap: .45rem; padding: .75rem; }
+.stage, .preview-stage { background: radial-gradient(ellipse at 50% 24%, #272e38, #15191e 70%); }
+.asset .stage, .mobile-asset .stage {
+  border-radius: calc(var(--vh-radius-card) - 1px) calc(var(--vh-radius-card) - 1px) 0 0;
+  border-bottom: 1px solid var(--border);
+}
+.stage:is(button):hover { box-shadow: inset 0 0 0 1px var(--ring); }
 .preview-stage model-viewer { width: 100%; height: 100%; background: transparent; }
 
-/* ---- phone shell below 1024 pixels (asset-studio-mobile, Design > Layout and navigation) ------------- */
-:root { --tabbar-h: 4rem; }
-.phone { min-height: 100dvh; display: grid; grid-template-rows: auto auto 1fr; }
-/* Focused fields and scrolled-to controls stay clear of the fixed tab bar. */
-html:has(.phone) { scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + .75rem); }
+/* Phone workspace */
+:root { --tabbar-h: 4.25rem; }
+.phone { min-height: 100dvh; }
+html:has(.phone) {
+  scroll-padding-top: calc(4rem + env(safe-area-inset-top));
+  scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + .75rem);
+}
 .phone-top {
-  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; min-height: 3.5rem;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  min-height: calc(3.5rem + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
-  background: rgba(2,8,20,.92); border-bottom: 1px solid var(--vh-card-line); backdrop-filter: blur(8px);
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
 }
 .phone-main {
-  display: grid; align-content: start; gap: 1rem; min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-width: 0;
+  max-width: 45rem;
+  margin-inline: auto;
   padding: 1rem max(1rem, env(safe-area-inset-right)) calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1.25rem) max(1rem, env(safe-area-inset-left));
 }
 .tabbar {
-  position: fixed; inset: auto 0 0 0; z-index: 30; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding-bottom: env(safe-area-inset-bottom); background: rgba(2,8,20,.96); border-top: 1px solid var(--vh-card-line);
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--background);
+  border-top: 1px solid var(--border);
 }
 .tabbar a {
-  position: relative; display: grid; justify-items: center; align-content: center; gap: .15rem; min-height: var(--tabbar-h);
-  color: var(--vh-ink-dim); font-size: .875rem; font-weight: 600; text-decoration: none;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .2rem;
+  min-height: var(--tabbar-h);
+  color: var(--muted-foreground);
+  font-size: .875rem;
+  font-weight: 600;
+  touch-action: manipulation;
 }
-.tabbar a[aria-current="page"] { color: var(--vh-accent); }
-.tabbar [data-accent] { position: absolute; top: 0; left: 50%; width: 2.5rem; height: 3px; margin-left: -1.25rem; border-radius: 0 0 3px 3px; background: var(--vh-accent); }
+.tabbar a:focus-visible { outline-offset: -3px; }
+.tabbar a[aria-current="page"] { color: var(--foreground); }
+.tab-icon { display: grid; width: 3.25rem; height: 1.75rem; place-items: center; border-radius: .55rem; }
+.tabbar a[aria-current="page"] .tab-icon { background: #192940; color: var(--primary); }
 .phone-tiles { display: grid; gap: .9rem; grid-template-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0; }
 @media (min-width: 360px) { .phone-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 640px) { .phone-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.phone [data-slot="input"], .phone [data-slot="textarea"] { font-size: max(1rem, 16px); }
 .phone .preview-stage { min-height: 12rem; }
 /* Every control in the phone shell has a hit area of at least 44 by 44 CSS pixels; a switch or checkbox gets
    it from the label that activates it. */

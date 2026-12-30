@@ -1,4 +1,4 @@
-// VH Midnight style checks (AC-22). This spec starts its own stack because it stops and changes the fake.
+// Studio style and control checks. This spec starts its own stack because it stops and changes the fake.
 import type { Locator, Page } from "@playwright/test";
 import { expandBatches, expect, signIn, test } from "./fixtures.ts";
 import { startStack, type Stack } from "./harness.ts";
@@ -8,9 +8,9 @@ const BADGES: Record<string, { bg: string; border: string; text: string }> = {
   Generating: { bg: "rgba(79, 140, 255, 0.15)", border: "rgba(79, 140, 255, 0.4)", text: "rgb(185, 209, 255)" },
   Done: { bg: "rgba(52, 211, 156, 0.15)", border: "rgba(52, 211, 156, 0.4)", text: "rgb(167, 240, 210)" },
   Failed: { bg: "rgba(255, 107, 107, 0.15)", border: "rgba(255, 107, 107, 0.4)", text: "rgb(255, 196, 196)" },
-  Waiting: { bg: "rgba(255, 255, 255, 0.09)", border: "rgba(255, 255, 255, 0.18)", text: "rgb(159, 178, 216)" },
-  Queued: { bg: "rgba(255, 255, 255, 0.09)", border: "rgba(255, 255, 255, 0.18)", text: "rgb(159, 178, 216)" },
-  Cancelled: { bg: "rgba(255, 255, 255, 0.09)", border: "rgba(255, 255, 255, 0.18)", text: "rgb(159, 178, 216)" },
+  Waiting: { bg: "rgba(255, 255, 255, 0.09)", border: "rgba(255, 255, 255, 0.18)", text: "rgb(164, 172, 181)" },
+  Queued: { bg: "rgba(255, 255, 255, 0.09)", border: "rgba(255, 255, 255, 0.18)", text: "rgb(164, 172, 181)" },
+  Cancelled: { bg: "rgba(255, 255, 255, 0.09)", border: "rgba(255, 255, 255, 0.18)", text: "rgb(164, 172, 181)" },
 };
 
 async function colours(loc: Locator): Promise<{ bg: string; border: string; text: string }> {
@@ -34,17 +34,15 @@ test.afterAll(async () => {
   await stack.stop();
 });
 
-test("tokens, the single solid Generate button and semantic colours only where Design allows", async ({ page }) => {
+test("Studio palette uses a charcoal canvas and a blue Generate action", async ({ page }) => {
   await signIn(page, stack.url, stack.token);
-  const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundImage);
-  for (const stop of ["rgb(2, 8, 20)", "rgb(6, 18, 41)", "rgb(11, 31, 69)"]) expect(bodyBg).toContain(stop);
-  expect(bodyBg).toContain("linear-gradient");
+  const canvas = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(canvas).toBe("rgb(9, 11, 13)");
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#020814");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#090b0d");
   await page.getByLabel("Prompts").fill("style check crate");
   const generate = page.getByRole("button", { name: /^Generate/ });
-  // Generate turns from disabled to enabled when text arrives; wait for its settled colour.
-  await expect.poll(async () => (await colours(generate)).bg).toBe("rgb(52, 211, 156)");
+  await expect.poll(async () => (await colours(generate)).bg).toBe("rgb(120, 171, 255)");
   const offenders = await page.evaluate(() => {
     const semantic = /rgba?\((52, 211, 156|245, 181, 68|255, 107, 107|167, 240, 210|255, 221, 158|255, 196, 196)(, [\d.]+)?\)/;
     const out: string[] = [];
@@ -56,8 +54,7 @@ test("tokens, the single solid Generate button and semantic colours only where D
     return out;
   });
   expect(offenders).toEqual([]);
-  const others = await page.locator("button:not([data-generate])").evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
-  expect(others).not.toContain("rgb(52, 211, 156)");
+  await expect(page.locator('button[data-variant="primary"]')).toHaveCount(1);
 });
 
 test("each state badge uses Design's exact colours, including Waiting and Done", async ({ page }) => {
@@ -151,7 +148,7 @@ test("the preview is a modal dialog that Escape closes, returning focus to its P
   await expect(opener).toBeFocused();
 });
 
-test("controls are shadcn components: data-slot attributes, a primary-coloured selected segment and translucent buttons (AC-25, AC-22)", async ({ page }) => {
+test("controls are shadcn components with a selected quality segment and neutral secondary actions (AC-25)", async ({ page }) => {
   await signIn(page, stack.url, stack.token);
   await page.getByLabel("Prompts").fill("slot check");
   await expect(page.getByRole("button", { name: /^Generate/ })).toHaveAttribute("data-slot", "button");
@@ -160,9 +157,9 @@ test("controls are shadcn components: data-slot attributes, a primary-coloured s
   await expect(page.getByTestId("asset").first().getByRole("checkbox")).toHaveAttribute("data-slot", "checkbox");
   const selected = page.getByLabel("Quality", { exact: true }).locator("[data-state=on]");
   await expect(selected).toHaveText("Standard");
-  expect(await selected.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(79, 140, 255)");
+  expect(await selected.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(34, 54, 83)");
   const plain = page.getByRole("button", { name: "Download selected" });
-  expect(await plain.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(255, 255, 255, 0.07)");
+  expect(await plain.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(23, 27, 32)");
   await page.getByTestId("asset").first().getByRole("button", { name: /^Preview/ }).click();
   await expect(page.getByRole("dialog")).toHaveAttribute("data-slot", "dialog-content");
 });

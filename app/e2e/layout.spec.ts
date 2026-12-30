@@ -78,41 +78,39 @@ async function checkContrast(page: Page): Promise<void> {
       return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
     };
     const ratio = (a: C, b: C): number => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05); };
-    const backdrop = (el: Element | null, stop: C): C => {
+    const backdrop = (el: Element | null, canvas: C): C => {
       const chain: C[] = [];
       for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
         const bg = parse(getComputedStyle(e).backgroundColor);
         if (bg[3] > 0) chain.push(bg);
       }
-      return chain.reverse().reduce((acc, c) => over(c, acc), stop);
+      return chain.reverse().reduce((acc, c) => over(c, acc), canvas);
     };
     const visible = (el: Element): boolean => {
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
       return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.opacity !== "0";
     };
-    const stops: C[] = [[2, 8, 20, 1], [11, 31, 69, 1]];
+    const canvas = parse(getComputedStyle(document.body).backgroundColor);
     const out: string[] = [];
     for (const el of document.querySelectorAll("body *")) {
       if (el.closest("model-viewer, [disabled], [aria-disabled='true']") || !visible(el)) continue;
       const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
       const s = getComputedStyle(el);
-      for (const stop of stops) {
-        if (own) {
-          const bg = backdrop(el, stop);
-          const size = parseFloat(s.fontSize);
-          const large = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700);
-          const r = ratio(over(parse(s.color), bg), bg);
-          if (r < (large ? 3 : 4.5)) out.push(`text ${r.toFixed(2)}: ${el.textContent.trim().slice(0, 30)}`);
-        }
-        if (el.matches("button, input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea, [data-control]") && parseFloat(s.borderTopWidth) > 0) {
-          // A fully transparent border is no boundary (shadcn's Switch keeps one); its fill is checked as text-free UI.
-          if (parse(s.borderTopColor)[3] === 0) continue;
-          const outside = backdrop(el.parentElement, stop);
-          const border = over(parse(s.borderTopColor), outside);
-          const r = ratio(border, outside);
-          if (r < 3) out.push(`border ${r.toFixed(2)}: ${el.tagName} ${el.textContent.trim().slice(0, 30)}`);
-        }
+      if (own) {
+        const bg = backdrop(el, canvas);
+        const size = parseFloat(s.fontSize);
+        const large = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700);
+        const r = ratio(over(parse(s.color), bg), bg);
+        if (r < (large ? 3 : 4.5)) out.push(`text ${r.toFixed(2)}: ${el.textContent.trim().slice(0, 30)}`);
+      }
+      if (el.matches("button, input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea, [data-control]") && parseFloat(s.borderTopWidth) > 0) {
+        // A fully transparent border is no boundary (shadcn's Switch keeps one); its fill is checked as text-free UI.
+        if (parse(s.borderTopColor)[3] === 0) continue;
+        const outside = backdrop(el.parentElement, canvas);
+        const border = over(parse(s.borderTopColor), outside);
+        const r = ratio(border, outside);
+        if (r < 3) out.push(`border ${r.toFixed(2)}: ${el.tagName} ${el.textContent.trim().slice(0, 30)}`);
       }
     }
     return [...new Set(out)];
@@ -205,6 +203,26 @@ for (const [w, h] of PHONE_VIEWPORTS) {
     await page.screenshot({ path: join(SHOTS, `${String(w)}x${String(h)}-asset.png`), fullPage: true });
   });
 }
+
+test("desktop workspace links reach all sections without clearing the draft @firefox", async ({ page }) => {
+  const s = shared();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(s.url);
+  await page.getByLabel("Access token").fill(s.token);
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  const nav = page.getByRole("navigation", { name: "Workspace sections" });
+  await expect(nav).toBeVisible({ timeout: 5000 });
+  await page.getByLabel("Prompts").fill("A stone lantern");
+  for (const [name, id] of [["Queue", "queue-heading"], ["Library", "library-heading"], ["Create", "workspace-title"]]) {
+    const link = nav.getByRole("link", { name, exact: true });
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(`#${id}`)).toBeFocused();
+    await expect(page.locator(`#${id}`)).toBeInViewport();
+  }
+  await expect(page.getByLabel("Prompts")).toHaveValue("A stone lantern");
+});
 
 test("sign-in and submit complete by keyboard alone", async ({ page }) => {
   const s = shared();
