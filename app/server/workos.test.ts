@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { signedModelPath } from "./arlink.ts";
 import { makeCookieValue } from "./auth.ts";
 import { createServer } from "./http.ts";
 import { TEST_TOKEN, testDirs } from "./testkit.ts";
@@ -39,6 +40,8 @@ test("WorkOS mode accepts only verified, allowlisted users and rejects legacy cr
     expect((await request("/api/jobs", { headers: { authorization: `Bearer ${TEST_TOKEN}` } })).status).toBe(401);
     const old = makeCookieValue(TEST_TOKEN, Math.floor(Date.now() / 1000));
     expect((await request("/api/jobs", { headers: { cookie: `session=${old}` } })).status).toBe(401);
+    const oldArLink = signedModelPath(TEST_TOKEN, "85cf98c8-12b6-48f4-96b8-320a3f9435a2", Date.now());
+    expect((await request(oldArLink)).status).toBe(401);
 
     const begin = async (): Promise<{ cookie: string; state: string }> => {
       const login = await request("/api/auth/workos/login?returnTo=%2F%3Ftab%3Dlibrary");
