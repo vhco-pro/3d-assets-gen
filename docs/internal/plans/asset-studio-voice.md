@@ -42,9 +42,9 @@ The Voice form uses the studio's existing controls and responsive layout. Label 
 
 Use schema 3 with additive media and speech settings columns. Existing rows default to model and their batch hashes stay unchanged. Speech uses the existing submission, reconciliation, cancel, retry and collection lifecycle. Keep a separate speech admission limit. Existing model job lists, estimates, notifications and exports must filter out speech. Store exact directions, model revision and a separate seed for each take. Scope idempotency to the request payload and return the same jobs on replay.
 
-The thin ComfyUI node accepts only speech text, direction, seed and the server-generated output ID. Use the existing asset folder and attempt naming. The node unloads ComfyUI's models before starting the isolated worker. Windows owns the worker and any children in a kill-on-close Job Object before allowing inference. Cancellation, timeout and server exit must release the worker before another queued job can use the GPU. Use a private job file for text and local paths. The worker emits only mono PCM WAV and generic errors. Model files, dialogue and access tokens stay outside Git and logs.
+The thin ComfyUI node accepts only server-generated job and attempt IDs. Use the existing asset folder and attempt naming. The node unloads ComfyUI's models before starting the isolated worker. Windows owns the worker and any children in a kill-on-close Job Object before allowing inference. Cancellation, timeout and server exit must release the worker before another queued job can use the GPU. Keep text, direction, seed and checkpoint revision in the private job file. Advertise the node and probe for the prepared runtime separately. The worker emits mono PCM WAV and generic errors. Model files, dialogue and access tokens stay outside Git and logs.
 
-Save and collect the WAV through a staged folder, then move it into the final job folder before marking a take complete. Retry and startup reconciliation keep completed artifacts and remove leftover staging. Serve audio through the existing authentication gate with byte ranges for seeking. When deploying a signed preview, preserve the current private access and database backup.
+Save and collect the WAV through a staged folder, then move it into the final job folder before marking a take complete. Retry and startup reconciliation keep completed artifacts and remove leftover staging. Serve audio through the existing authentication gate with byte ranges for seeking. When deploying a signed preview, preserve the current private access and database backup. Before any schema rollback, capture a backup of the current schema so recently added jobs can be recovered.
 
 ## Acceptance Criteria
 
@@ -60,8 +60,8 @@ Save and collect the WAV through a staged folder, then move it into the final jo
 | --- | --- |
 | AC-01 | Playwright in the desktop and phone layouts against fake ComfyUI. Fill both fields, play and download, verify a mono WAV. |
 | AC-02 | Server and tracker tests for replay, cancellation, restart, retry, authentication and WAV byte ranges. |
-| AC-03 | Schema and API regression tests, then a release rehearsal using a copy of the deployed schema and fixtures. Run the existing 3D graph and browser checks. |
-| AC-04 | Measure one real VoiceDesign take, one 3D job either side, and cancellation on the GPU host. Observe worker exit and queues. |
+| AC-03 | Schema and API regression tests, then upgrade and rollback using disposable data at the deployed version. Verify backup availability before rollback and run the existing 3D graph and browser checks. |
+| AC-04 | Measure a real VoiceDesign take and a 3D job in the shared queue. Verify cancellation, failure, timeout and parent termination release the worker in the Windows rehearsal. |
 | AC-05 | Deploy the signed preview through the repository deployment script. Check live health, the signed-in Voice form and one generated WAV through the private route. |
 
 ## Tasks

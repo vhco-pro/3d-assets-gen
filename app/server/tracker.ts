@@ -7,7 +7,8 @@ import { combineGraph, type JobGraphInput } from "../pipeline/combine.ts";
 import { isUltra } from "../pipeline/presets.ts";
 import { ComfyError, type ComfyClient, type HistoryEntry, type QueueSnapshot } from "./comfy.ts";
 import type { Config } from "./config.ts";
-import { assetDir, completeAsset, MIME, removeComfyFiles, uploadPath } from "./files.ts";
+import { assetDir, completeAsset, MIME, removeComfyFiles, speechAsset, uploadPath } from "./files.ts";
+import { SPEECH_NODE, SPEECH_REVISION } from "../pipeline/speech.ts";
 import { deleteJob } from "./assets.ts";
 import type { ComfyState, TrackerView } from "./http.ts";
 import type { JobRow, QueueInfo } from "./jobs.ts";
@@ -18,6 +19,7 @@ export const POST_WINDOW_MS = 30_000;
 export const RUN_TIMEOUT_MS = 15 * 60_000;
 /** Ultra jobs take about 10.5 minutes on win-main, so they get twice the usual run limit. */
 export const ULTRA_RUN_TIMEOUT_MS = 30 * 60_000;
+const SPEECH_TIMEOUT_MS = 5 * 60_000;
 const MAX_LOSSES = 3;
 const MAX_SERVER_ERRORS = 3;
 const TICK_MS = 2000;
@@ -62,6 +64,8 @@ export class Tracker implements TrackerView {
   private readonly onDone: ((job: JobRow) => void) | undefined;
   private state: ComfyState = "offline";
   private version: string | null = null;
+  private voiceNode = false;
+  private voiceProbeAt = Number.NEGATIVE_INFINITY;
   private snapshot: QueueSnapshot | null = null;
   private backoffMs = 0;
   private nextAttemptAt = 0;
@@ -82,11 +86,16 @@ export class Tracker implements TrackerView {
     return { comfyui: this.state, version: this.version };
   }
 
+  speechReady(): boolean {
+    return this.state === "reachable" && this.voiceNode;
+  }
+
   /**
    * A small source image for an unfinished job: an image job's upload, or the 256-pixel thumbnail a prompt
    * job's graph writes, counted ready once its size held on two consecutive ticks (never half written).
    */
   sourcePreview(job: JobRow): string | null {
+    if (job.media === "speech") return null;
     if (job.state !== "pending" && job.state !== "submitted") return null;
     if (job.kind === "image") {
       const upload = uploadPath(this.config, job);
@@ -101,7 +110,7 @@ export class Tracker implements TrackerView {
   /** Records each running prompt job's thumbnail size; called on every tick. */
   private watchThumbnails(): void {
     const live = new Set<string>();
-    for (const job of this.jobs("state = 'submitted' AND kind = 'prompt' AND prompt_id IS NOT NULL")) {
+    for (const job of this.jobs("state = 'submitted' AND media = 'model' AND kind = 'prompt' AND prompt_id IS NOT NULL")) {
       live.add(job.id);
       const dir = join(this.config.comfyOutputDir, job.id, job.prompt_id ?? "");
       const name = existsSync(dir) ? readdirSync(dir).filter((n) => /^thumb_\d+_\.png$/.test(n)).sort()[0] : undefined;
@@ -173,6 +182,13 @@ export class Tracker implements TrackerView {
     this.state = "reachable";
     try {
       this.snapshot = await this.comfy.queue();
+      if (this.now() >= this.voiceProbeAt) {
+        this.voiceProbeAt = this.now() + 10_000;
+        this.voiceNode = await this.comfy.voiceReady(SPEECH_NODE).catch((error: unknown) => {
+          if (error instanceof ComfyError) return false;
+          throw error;
+        });
+      }
       this.flagHunyuan();
       await this.handleCancels();
       this.removeHunyuan();
@@ -192,6 +208,8 @@ export class Tracker implements TrackerView {
 
   private wentOffline(): void {
     this.state = "offline";
+    this.voiceNode = false;
+    this.voiceProbeAt = Number.NEGATIVE_INFINITY;
     this.backoffMs = Math.min(this.backoffMs ? this.backoffMs * 2 : TICK_MS, 60_000);
     this.nextAttemptAt = this.now() + this.backoffMs;
   }
@@ -273,7 +291,8 @@ export class Tracker implements TrackerView {
   }
 
   private async submitPending(): Promise<void> {
-    for (const row of this.jobs("state = 'pending' AND cancel_requested = 0 AND engine = 'trellis'")) {
+    for (const row of this.jobs("state = 'pending' AND cancel_requested = 0 AND (engine = 'trellis' OR media = 'speech')")) {
+      if (row.media === "speech" && !this.speechReady()) continue;
       let job = row;
       if (!job.prompt_id) {
         const attempt = crypto.randomUUID();
@@ -290,6 +309,7 @@ export class Tracker implements TrackerView {
         if (job.kind === "image") {
           await this.comfy.upload(uploadPath(this.config, job), `${job.id}.${job.upload_ext ?? "png"}`, MIME[job.upload_ext ?? "png"] ?? "image/png");
         }
+        if (job.media === "speech") this.prepareSpeech(job);
         if (!this.update(job.id, "pending", "posted_at = ?", [this.now()])) continue;
         await this.comfy.postPrompt(this.graphFor(job), promptId);
         this.update(job.id, "pending", "state = 'submitted', server_errors = 0");
@@ -308,12 +328,32 @@ export class Tracker implements TrackerView {
   }
 
   private graphFor(job: JobRow): Record<string, unknown> {
-    // Only TRELLIS.2 jobs reach this point; Hunyuan3D rows are cancelled and deleted instead (Design).
+    if (job.media === "speech") {
+      return { "1": { class_type: SPEECH_NODE, inputs: { job_id: job.id, attempt_id: job.prompt_id } } };
+    }
     const common = { seed: job.seed, faces: job.faces, tex: job.tex ?? 2048 };
     const input: JobGraphInput = job.kind === "prompt"
       ? { ...common, kind: "prompt", prompt: job.prompt ?? "", style: job.style === 1, sharedStyle: job.shared_style }
       : { ...common, kind: "image", upload: `asset-studio/${job.id}.${job.upload_ext ?? "png"}` };
     return combineGraph(input, `asset-studio/${job.id}/${job.prompt_id ?? ""}`);
+  }
+
+  private prepareSpeech(job: JobRow): void {
+    const file = join(this.config.comfyInputDir, `${job.id}.json`);
+    if (existsSync(file)) return;
+    const stage = `${file}.tmp`;
+    try {
+      mkdirSync(this.config.comfyInputDir, { recursive: true });
+      writeFileSync(stage, JSON.stringify({
+        text: job.prompt,
+        direction: job.speech_direction,
+        seed: job.seed,
+        revision: job.speech_revision ?? SPEECH_REVISION,
+      }), { mode: 0o600 });
+      renameSync(stage, file);
+    } catch {
+      throw new ComfyError("rejected", "Asset Studio could not stage this voice take.");
+    }
   }
 
   // Step 3 to 5: reconciliation.
@@ -343,9 +383,9 @@ export class Tracker implements TrackerView {
 
   // Step 6: timeouts.
   private async timeouts(): Promise<void> {
-    const cutoff = this.now() - RUN_TIMEOUT_MS;
+    const cutoff = this.now() - SPEECH_TIMEOUT_MS;
     for (const job of this.jobs("state = 'submitted' AND fixture = 0 AND started_at IS NOT NULL AND started_at < ?", cutoff)) {
-      const limit = isUltra(job.faces, job.tex) ? ULTRA_RUN_TIMEOUT_MS : RUN_TIMEOUT_MS;
+      const limit = job.media === "speech" ? SPEECH_TIMEOUT_MS : isUltra(job.faces, job.tex) ? ULTRA_RUN_TIMEOUT_MS : RUN_TIMEOUT_MS;
       if ((job.started_at ?? 0) >= this.now() - limit) continue;
       const message = `Stopped after running longer than ${String(limit / 60_000)} minutes.`;
       const promptId = job.prompt_id ?? "";
@@ -368,7 +408,8 @@ export class Tracker implements TrackerView {
 
   private async collect(job: JobRow, entry: HistoryEntry): Promise<void> {
     const finalDir = assetDir(this.config, job.id);
-    if (!completeAsset(this.config, job.id)) {
+    const speech = job.media === "speech";
+    if (speech ? !existsSync(speechAsset(this.config, job.id)) : !completeAsset(this.config, job.id)) {
       rmSync(finalDir, { recursive: true, force: true });
       const assets = join(this.config.dataDir, "assets");
       mkdirSync(assets, { recursive: true });
@@ -382,13 +423,14 @@ export class Tracker implements TrackerView {
       const glb = entry.files.find((f) => f.filename.endsWith(".glb") && f.subfolder === jobFolder);
       const thumb = entry.files.find((f) => f.subfolder === `${jobFolder}/${attempt}` && f.filename.startsWith("thumb"));
       const source = entry.files.find((f) => f.subfolder === jobFolder && f.filename.startsWith(attempt) && f.filename.endsWith(".png"));
-      const wanted: [string, (typeof entry.files)[number] | undefined][] = [["model.glb", glb], ["thumb.png", thumb]];
-      if (job.kind === "prompt") wanted.push(["source.png", source]);
+      const audio = entry.files.find((f) => f.subfolder === jobFolder && f.filename === `${attempt}.wav` && f.type === "output");
+      const wanted: [string, (typeof entry.files)[number] | undefined][] = speech ? [["audio.wav", audio]] : [["model.glb", glb], ["thumb.png", thumb]];
+      if (!speech && job.kind === "prompt") wanted.push(["source.png", source]);
       let first = true;
       for (const [name, file] of wanted) {
         if (!file) throw new OutputsMissing(`ComfyUI history has no ${name} for ${job.id}`);
         const bytes = await this.comfy.view(file);
-        if (!bytes) throw new OutputsMissing(`ComfyUI no longer has ${file.filename}`);
+        if (!bytes || (speech && !speechWave(bytes))) throw new OutputsMissing(`ComfyUI no longer has a complete ${name}`);
         writeFileSync(join(work, name), bytes);
         if (first) {
           first = false;
@@ -399,7 +441,7 @@ export class Tracker implements TrackerView {
       renameSync(work, finalDir);
       this.faults.afterRename?.();
     }
-    if (this.update(job.id, job.state, "state = 'done', cancel_requested = 0, error = NULL, finished_at = ?", [this.now()])) this.onDone?.(job);
+    if (this.update(job.id, job.state, "state = 'done', cancel_requested = 0, error = NULL, finished_at = ?", [this.now()]) && !speech) this.onDone?.(job);
     this.faults.afterDone?.();
     removeComfyFiles(this.config, job.id);
   }
@@ -450,4 +492,9 @@ export class Tracker implements TrackerView {
       }
     }
   }
+}
+
+function speechWave(bytes: Uint8Array): boolean {
+  const decoder = new TextDecoder();
+  return bytes.length > 44 && decoder.decode(bytes.subarray(0, 4)) === "RIFF" && decoder.decode(bytes.subarray(8, 12)) === "WAVE";
 }

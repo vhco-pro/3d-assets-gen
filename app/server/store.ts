@@ -51,6 +51,12 @@ export const MIGRATIONS: Migration[] = [
     db.run("ALTER TABLE jobs ADD COLUMN queued_at INTEGER");
     db.run("UPDATE jobs SET queued_at = created_at");
   },
+  (db) => {
+    db.run("ALTER TABLE batches ADD COLUMN media TEXT NOT NULL DEFAULT 'model' CHECK (media IN ('model', 'speech'))");
+    db.run("ALTER TABLE jobs ADD COLUMN media TEXT NOT NULL DEFAULT 'model' CHECK (media IN ('model', 'speech'))");
+    db.run("ALTER TABLE jobs ADD COLUMN speech_direction TEXT");
+    db.run("ALTER TABLE jobs ADD COLUMN speech_revision TEXT");
+  },
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

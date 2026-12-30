@@ -158,7 +158,7 @@ html:has(.phone) { scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-i
   padding: 1rem max(1rem, env(safe-area-inset-right)) calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1.25rem) max(1rem, env(safe-area-inset-left));
 }
 .tabbar {
-  position: fixed; inset: auto 0 0 0; z-index: 30; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  position: fixed; inset: auto 0 0 0; z-index: 30; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   padding-bottom: env(safe-area-inset-bottom); background: rgba(2,8,20,.96); border-top: 1px solid var(--vh-card-line);
 }
 .tabbar a {

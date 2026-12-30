@@ -2,8 +2,8 @@
 // ?asset=<job id>. Tab switches replace the history entry; opening an asset from the Library pushes one that
 // carries { from: "library" } (feature document asset-studio-mobile, Design > Layout and navigation).
 
-export type Tab = "create" | "queue" | "library";
-export const TABS: readonly Tab[] = ["create", "queue", "library"];
+export type Tab = "create" | "voice" | "queue" | "library";
+export const TABS: readonly Tab[] = ["create", "voice", "queue", "library"];
 export const WIDE_QUERY = "(min-width: 1024px)";
 
 export interface Route {
@@ -17,7 +17,7 @@ export function readRoute(search: string): Route {
   const q = new URLSearchParams(search);
   const asset = q.get("asset");
   const raw = q.get("tab");
-  const tab: Tab = raw === "queue" || raw === "library" || raw === "create" ? raw : q.get("export") === "gone" ? "library" : "create";
+  const tab: Tab = raw === "queue" || raw === "library" || raw === "voice" || raw === "create" ? raw : q.get("export") === "gone" ? "library" : "create";
   return { tab: asset ? "library" : tab, asset: asset || null };
 }
 

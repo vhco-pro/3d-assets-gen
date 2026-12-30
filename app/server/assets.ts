@@ -2,7 +2,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
-import { completeAsset, removeComfyFiles, assetDir } from "./files.ts";
+import { completeAsset, removeComfyFiles, assetDir, speechAsset } from "./files.ts";
 import { getJob, type JobRow } from "./jobs.ts";
 import type { Store } from "./store.ts";
 
@@ -30,6 +30,29 @@ export function downloadAsset(store: Store, config: Config, id: string, what: st
   const path = what === "thumb" ? files.thumb : files.source;
   const ext = path.slice(path.lastIndexOf(".") + 1);
   return new Response(Bun.file(path), { headers: { "content-type": CONTENT[ext] ?? "application/octet-stream", "cache-control": "private, max-age=3600" } });
+}
+
+export async function speechAudio(store: Store, config: Config, id: string, range: string | null, download: boolean): Promise<Response> {
+  const job = getJob(store, id);
+  const file = Bun.file(speechAsset(config, id));
+  if (job?.media !== "speech" || job.state !== "done" || !(await file.exists())) {
+    return Response.json({ error: "No such voice take." }, { status: 404 });
+  }
+  const size = file.size;
+  const headers = new Headers({ "content-type": "audio/wav", "cache-control": "private, no-store", "accept-ranges": "bytes" });
+  if (download) headers.set("content-disposition", `attachment; filename="voice-${id.slice(0, 8)}.wav"`);
+  if (range === null) return new Response(file, { headers });
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  const first = match?.[1] ?? "";
+  const last = match?.[2] ?? "";
+  const start = first ? Number(first) : Math.max(0, size - Number(last));
+  const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
+  if (!match || (!first && !last) || !Number.isSafeInteger(start) || start >= size || end < start) {
+    headers.set("content-range", `bytes */${String(size)}`);
+    return new Response(null, { status: 416, headers });
+  }
+  headers.set("content-range", `bytes ${String(start)}-${String(end)}/${String(size)}`);
+  return new Response(file.slice(start, end + 1), { status: 206, headers });
 }
 
 /** Deletes a finished, failed or cancelled job; its files go after the row, and anything left is swept later. */

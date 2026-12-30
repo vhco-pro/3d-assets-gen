@@ -15,14 +15,10 @@ afterEach(() => {
 // Only finished backups count; SQLite may keep a -journal file beside one while VACUUM INTO writes it.
 const backups = (): string[] => (existsSync(join(dir, "backup")) ? readdirSync(join(dir, "backup")).filter((n) => n.endsWith(".sqlite")).sort() : []);
 
-test("the migration list still has 2 entries, so this release runs no migration", () => {
-  expect(MIGRATIONS).toHaveLength(2);
-});
-
-test("a new store is at schema 2 in WAL mode and writes no backup", () => {
-  expect(SCHEMA_VERSION).toBe(2);
+test("a new store is at schema 3 in WAL mode and writes no backup", () => {
+  expect(SCHEMA_VERSION).toBe(3);
   const s = openStore(dir);
-  expect(s.schemaVersion()).toBe(2);
+  expect(s.schemaVersion()).toBe(3);
   expect((s.db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
   s.close();
   openStore(dir).close();
@@ -56,8 +52,10 @@ test("schema 2 adds shared_style (null) and queued_at (created_at) to existing r
     VALUES ('j1', 'b1', 0, 'prompt', 'a crate', 'trellis', 10000, 2048, 1, 7, 'done', 1234)`);
   v1.close();
   const s = openStore(dir);
-  expect(s.schemaVersion()).toBe(2);
-  expect(s.db.query("SELECT shared_style, queued_at FROM jobs WHERE id = 'j1'").get()).toEqual({ shared_style: null, queued_at: 1234 });
+  expect(s.schemaVersion()).toBe(3);
+  expect(s.db.query("SELECT shared_style, queued_at, media, speech_direction, speech_revision FROM jobs WHERE id = 'j1'").get())
+    .toEqual({ shared_style: null, queued_at: 1234, media: "model", speech_direction: null, speech_revision: null });
+  expect(s.db.query("SELECT hash, media FROM batches WHERE id = 'b1'").get()).toEqual({ hash: "h", media: "model" });
   s.close();
   expect(backups()[0]).toMatch(/^schema-1-\d+\.sqlite$/);
 });
