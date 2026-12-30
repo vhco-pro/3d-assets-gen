@@ -1,7 +1,6 @@
-// The phone layout below 1024 pixels: a top bar with the screen title, one screen at a time, and a fixed bottom
-// tab bar with Create, Queue and Library (feature document asset-studio-mobile, Design > Layout and navigation).
-import { Images, ListOrdered, Mic, SquarePen } from "lucide-react";
-import { useState, type MouseEvent, type ReactNode } from "react";
+// Desktop section links and the phone shell share the same workspace labels and icons.
+import { ArrowLeft, Box, Images, Layers3, ListOrdered, Mic, PanelLeft, SquarePen } from "lucide-react";
+import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import type { Job } from "./api.ts";
 import { ErrorText, label, plural, qualityText, useSelection } from "./common.tsx";
 import { Button } from "./components/ui/button.tsx";
@@ -10,6 +9,79 @@ import { TABS, tabHref, type Tab } from "./nav.ts";
 
 const TITLES: Record<Tab, string> = { create: "Create", voice: "Voice", queue: "Queue", library: "Library" };
 const ICONS: Record<Tab, typeof Images> = { create: SquarePen, voice: Mic, queue: ListOrdered, library: Images };
+
+const SECTIONS = { create: "workspace-title", queue: "queue-heading", library: "library-heading" } as const;
+const DESKTOP_TABS = ["create", "queue", "library"] as const;
+type DesktopMode = "workspace" | "voice" | "batches";
+
+export function Brand(): ReactNode {
+  return (
+    <div className="studio-brand">
+      <span className="studio-mark"><Box size={18} aria-hidden="true" /></span>
+      <span>Asset Studio</span>
+    </div>
+  );
+}
+
+function subscribeToSection(change: () => void): () => void {
+  window.addEventListener("hashchange", change);
+  return () => { window.removeEventListener("hashchange", change); };
+}
+
+function currentSection(): (typeof DESKTOP_TABS)[number] {
+  return DESKTOP_TABS.find((tab) => window.location.hash === `#${SECTIONS[tab]}`) ?? "create";
+}
+
+export function DesktopShell({ mode, status, settings, children }: { mode: DesktopMode; status: ReactNode; settings: ReactNode; children: ReactNode }): ReactNode {
+  const section = useSyncExternalStore(subscribeToSection, currentSection);
+  const title = mode === "workspace" ? TITLES[section] : mode === "voice" ? "Voice" : "Batches";
+  const [collapsed, setCollapsed] = useState(false);
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  return (
+    <div className="workspace" data-rail={collapsed ? "collapsed" : "expanded"}>
+      <a className="skip" href="#workspace-title">Skip to workspace</a>
+      <aside className="workspace-rail" id="workspace-rail">
+        <Brand />
+        <nav aria-label="Workspace sections" className="workspace-nav">
+          <p>Workspace</p>
+          {DESKTOP_TABS.map((tab) => {
+            const Icon = ICONS[tab];
+            const anchor = `#${SECTIONS[tab]}`;
+            return (
+              <a key={tab} href={mode === "workspace" ? anchor : tabHref("create") + anchor} aria-current={mode === "workspace" && section === tab ? "location" : undefined} aria-label={TITLES[tab]} title={collapsed ? TITLES[tab] : undefined}>
+                <Icon size={17} aria-hidden="true" />
+                <span>{TITLES[tab]}</span>
+              </a>
+            );
+          })}
+          <a href={tabHref("voice")} aria-current={mode === "voice" ? "page" : undefined} aria-label="Voice" title={collapsed ? "Voice" : undefined}>
+            <Mic size={17} aria-hidden="true" />
+            <span>Voice</span>
+          </a>
+          <a href={tabHref("queue")} aria-current={mode === "batches" ? "page" : undefined} aria-label="Batches" title={collapsed ? "Batches" : undefined}>
+            <Layers3 size={17} aria-hidden="true" />
+            <span>Batches</span>
+          </a>
+        </nav>
+        {status && <footer className="workspace-status">{status}</footer>}
+      </aside>
+      <div className="workspace-body">
+        <header className="workspace-bar">
+          <div className="workspace-breadcrumb">
+            <Button type="button" variant="ghost" size="icon-lg" aria-controls="workspace-rail" aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel} onClick={() => { setCollapsed((value) => !value); }}>
+              <PanelLeft aria-hidden="true" />
+            </Button>
+            <span>Asset Studio</span>
+            <span aria-hidden="true">/</span>
+            <strong>{title}</strong>
+          </div>
+          {settings}
+        </header>
+        <main className="workspace-main">{children}</main>
+      </div>
+    </div>
+  );
+}
 
 function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void }): ReactNode {
   const click = (tab: Tab) => (e: MouseEvent<HTMLAnchorElement>): void => {
@@ -25,8 +97,7 @@ function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void })
         const on = tab === current;
         return (
           <a key={tab} href={tabHref(tab)} aria-current={on ? "page" : undefined} data-tab={tab} onClick={click(tab)}>
-            {on && <span data-accent="" aria-hidden="true" />}
-            <Icon size={22} strokeWidth={on ? 2 : 1.6} aria-hidden="true" />
+            <span className="tab-icon" data-accent={on ? "" : undefined}><Icon size={20} strokeWidth={on ? 2 : 1.7} aria-hidden="true" /></span>
             <span>{TITLES[tab]}</span>
           </a>
         );
@@ -35,19 +106,20 @@ function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void })
   );
 }
 
-/** The shell around one screen. `onAssetBack` set means the Asset page is open and the top bar shows ‹ Library. */
+/** The shell around one screen. `onAssetBack` set means the Asset page is open and the top bar has a Library back button. */
 export function PhoneShell({ tab, onTab, onAssetBack, banners, children }: { tab: Tab; onTab: (tab: Tab) => void; onAssetBack: (() => void) | null; banners: ReactNode; children: ReactNode }): ReactNode {
   return (
     <div className="phone">
       <header className="phone-top">
         {onAssetBack ? (
-          <Button type="button" variant="ghost" size="lg" className="-ml-3 px-3 text-base" onClick={onAssetBack}>‹ Library</Button>
-        ) : (
-          <h1 className="text-[1.2rem] font-semibold tracking-tight">{TITLES[tab]}</h1>
-        )}
+          <Button type="button" variant="ghost" size="lg" className="-ml-3 px-3" onClick={onAssetBack}><ArrowLeft aria-hidden="true" /> Library</Button>
+        ) : <Brand />}
       </header>
-      {banners}
-      <main className="phone-main">{children}</main>
+      <main className="phone-main">
+        {!onAssetBack && <h1 className="workspace-title">{TITLES[tab]}</h1>}
+        {banners}
+        {children}
+      </main>
       <TabBar current={tab} onTab={onTab} />
     </div>
   );
@@ -83,21 +155,23 @@ export function PhoneLibrary({ jobs, onOpen }: { jobs: Job[]; onOpen: (job: Job)
       )}
       <ul className="phone-tiles">
         {jobs.map((j) => (
-          <li key={j.id} className="grid min-w-0 content-start gap-1.5" data-testid="asset" data-job-id={j.id}>
+          <li key={j.id} className="mobile-asset" data-testid="asset" data-job-id={j.id}>
             {selecting ? (
               <label className="relative block cursor-pointer">
-                <img src={`/api/assets/${j.id}/thumb`} alt={label(j)} width={256} height={256} loading="lazy" className="stage aspect-square w-full rounded-md object-contain" />
+                <img src={`/api/assets/${j.id}/thumb`} alt={label(j)} width={256} height={256} loading="lazy" className="stage aspect-square w-full object-contain" />
                 <span className="absolute top-1 left-1 grid size-11 place-items-center">
                   <Checkbox checked={sel.isSelected(j.id)} onCheckedChange={(c) => { sel.toggle(j.id, c === true); }} aria-label={`Select ${label(j)}`} />
                 </span>
               </label>
             ) : (
-              <button type="button" className="stage block aspect-square w-full overflow-hidden rounded-md" aria-label={`Open ${label(j)}`} onClick={() => { onOpen(j); }}>
+              <button type="button" className="stage block aspect-square w-full overflow-hidden" aria-label={`Open ${label(j)}`} onClick={() => { onOpen(j); }}>
                 <img src={`/api/assets/${j.id}/thumb`} alt="" width={256} height={256} loading="lazy" className="size-full object-contain" />
               </button>
             )}
-            <span data-testid="prompt-text" className="prompt clamp text-[.95rem]" title={label(j)}>{label(j)}</span>
-            <span className="text-sm text-muted-foreground">{qualityText(j)}</span>
+            <div className="grid gap-1 p-3">
+              <span data-testid="prompt-text" className="prompt clamp text-[.95rem] font-medium" title={label(j)}>{label(j)}</span>
+              <span className="text-sm text-muted-foreground">{qualityText(j)}</span>
+            </div>
           </li>
         ))}
       </ul>

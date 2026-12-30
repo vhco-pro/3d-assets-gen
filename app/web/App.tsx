@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Box, Camera, ChevronDown, ImagePlus, Images } from "lucide-react";
+import { ArrowDown, Camera, ChevronDown, ImagePlus, Images, Sparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode, type SyntheticEvent } from "react";
 import { DEFAULT_QUALITY, DEFAULT_SHARED_STYLE, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIANTS, QUALITIES, qualityByName, remixQuality, type QualityName } from "../pipeline/presets.ts";
 import { ApiError, deleteJob, fetchHealth, fetchJobs, fetchSession, jobAction, signIn, submitImages, submitPrompts, type Job, type PresetsInput } from "./api.ts";
@@ -18,7 +18,7 @@ import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group.tsx";
 import { NotifySwitch, useNotifications } from "./notify.tsx";
 import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUERY, type Route, type Tab } from "./nav.ts";
 import { estimates, formatDuration } from "./queue.ts";
-import { PhoneLibrary, PhoneShell } from "./Shell.tsx";
+import { Brand, DesktopShell, PhoneLibrary, PhoneShell } from "./Shell.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Voice, VoiceBatches } from "./Voice.tsx";
 
@@ -30,16 +30,6 @@ const SHARED_KEY = "asset-studio:shared-style";
 const PHOTO_TYPES = "image/png,image/jpeg,image/webp";
 const PHOTO_REFUSED = "Only PNG, JPEG or WebP photos can be used.";
 const EXPORT_NOTICE = "The selection changed after the export started. Select the assets again and download them.";
-
-function Brand(): ReactNode {
-  return (
-    <div className="flex items-center gap-2.5">
-      <Box size={22} aria-hidden="true" strokeWidth={1.5} />
-      <h1 className="text-[1.2rem] font-semibold tracking-tight">Asset Studio</h1>
-      <span className="border-l border-border pl-2.5 text-sm text-muted-foreground" translate="no">VH &amp; Co</span>
-    </div>
-  );
-}
 
 /** Re-renders every second so elapsed times move between job-list refreshes. */
 function useNow(): number {
@@ -83,10 +73,10 @@ function WorkOSSignIn(): ReactNode {
   const login = `/api/auth/workos/login?${new URLSearchParams({ returnTo }).toString()}`;
   return (
     <main className="grid min-h-screen place-items-center p-4">
-      <Card className="grid w-full max-w-sm gap-4 p-6" aria-labelledby="signin-title">
+      <Card className="grid w-full max-w-sm gap-6 p-6 sm:p-8" aria-labelledby="signin-title">
         <Brand />
-        <h2 id="signin-title" className="sr-only">Sign in</h2>
-        <Button asChild><a href={login}>Sign in with WorkOS</a></Button>
+        <h1 id="signin-title" className="workspace-title">Sign in</h1>
+        <Button asChild variant="primary" size="lg"><a href={login}>Sign in with WorkOS</a></Button>
         {failed && <ErrorText>Sign-in failed. Try again with an email address approved for Asset Studio.</ErrorText>}
       </Card>
     </main>
@@ -110,13 +100,13 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }): ReactNode {
   };
   return (
     <main className="grid min-h-screen place-items-center p-4">
-      <Card className="grid w-full max-w-sm gap-4 p-6" aria-labelledby="signin-title">
+      <Card className="grid w-full max-w-sm gap-6 p-6 sm:p-8" aria-labelledby="signin-title">
         <Brand />
-        <h2 id="signin-title" className="sr-only">Sign in</h2>
+        <h1 id="signin-title" className="workspace-title">Sign in</h1>
         <form onSubmit={submit} className="grid gap-3">
           <label className="font-semibold" htmlFor="token">Access token</label>
           <Input id="token" name="token" type="password" autoComplete="current-password" spellCheck={false} value={token} onChange={(e) => { setToken(e.target.value); }} required />
-          <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+          <Button type="submit" variant="primary" size="lg" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
           {error && <ErrorText>{error}</ErrorText>}
         </form>
       </Card>
@@ -198,10 +188,12 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
   const goTab = (tab: Tab): void => {
     replaceUrl(tabHref(tab));
     setRoute({ tab, asset: null });
+    window.scrollTo(0, 0);
   };
   const openAsset = (job: Job): void => {
     pushAsset(job.id);
     setRoute({ tab: "library", asset: job.id });
+    window.scrollTo(0, 0);
   };
   /** Back to the Library: history.back() when the Library pushed this entry, otherwise replace the address. */
   const toLibrary = (fallback: string, next: Route): void => {
@@ -221,7 +213,7 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
   const closeLinkedAsset = (): void => { toLibrary("/", { tab: "create", asset: null }); };
 
   const banners = (comfy === "offline" || comfy === "incompatible" || notice || (wide && assetGone)) && (
-    <div className="mx-auto grid w-full max-w-[90rem] gap-2 px-4 pt-3">
+    <div className="grid gap-2">
       {comfy === "offline" && (
         <div data-banner="offline" role="status">
           <strong data-testid="comfy-banner-term">ComfyUI offline</strong>
@@ -250,7 +242,7 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         <section data-screen="queue" className="grid gap-4">
           <Card className="p-4"><NotifySwitch n={notifications} /></Card>
           <a className="inline-flex min-h-11 w-fit items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
-          <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
+          <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
           <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
         </section>
       );
@@ -266,48 +258,57 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     );
   }
 
-  const skipId = route.tab === "voice" ? "voice-main" : route.tab === "queue" ? "batches-main" : "library-heading";
+  const mode = route.tab === "voice" ? "voice" : route.tab === "queue" ? "batches" : "workspace";
   const dialog = preview ?? (assetJob ? { job: assetJob, opener: null } : null);
   return (
-    <div>
-      <a className="skip" href={`#${skipId}`}>Skip to content</a>
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
-        <Brand />
-        <nav aria-label="Studio modes" className="flex items-center gap-4 text-sm">
-          <a className="py-2 hover:underline" href={tabHref("create")} aria-current={route.tab !== "voice" && route.tab !== "queue" ? "page" : undefined}>3D models</a>
-          <a className="py-2 hover:underline" href={tabHref("voice")} aria-current={route.tab === "voice" ? "page" : undefined}>Voice</a>
-          <a className="py-2 hover:underline" href={tabHref("queue")} aria-current={route.tab === "queue" ? "page" : undefined}>Batches</a>
-        </nav>
-        {comfy === "reachable" && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span className="size-2 rounded-full bg-current" aria-hidden="true" />
+    <>
+      <DesktopShell
+        mode={mode}
+        status={comfy === "reachable" && (
+          <p className="flex items-center gap-2">
+            <span className="connection-dot" aria-hidden="true" />
             <span>{`ComfyUI ${health.data?.comfyuiVersion ?? ""} ready`}</span>
           </p>
         )}
-      </header>
-      {banners}
-      {route.tab === "voice" ? (
-        <main id="voice-main" className="mx-auto max-w-3xl p-4 sm:p-6">
-          <h2 className="mb-4 text-xl font-semibold">Voice</h2>
-          <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
-        </main>
-      ) : route.tab === "queue" ? (
-        <main id="batches-main" className="mx-auto grid max-w-3xl gap-5 p-4 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xl font-semibold">Batches</h2>
-            <a className="inline-flex min-h-11 items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
-          </div>
-          <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
-          <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
-        </main>
-      ) : <main className="layout">
-        <Composer key={remix.seq} draft={remix.draft} dropZone />
-        <div className="grid min-w-0 gap-5">
-          <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
-          <Card className="p-4" data-testid="notifications"><NotifySwitch n={notifications} /></Card>
-          <Library jobs={done} onPreview={(job, opener) => { setPreview({ job, opener }); }} />
-        </div>
-      </main>}
+        settings={<div className="workspace-notifications" data-testid="notifications"><NotifySwitch n={notifications} /></div>}
+      >
+        {mode !== "workspace" && banners}
+        {mode === "voice" && (
+          <section className="grid w-full max-w-3xl gap-5">
+            <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>Voice</h1>
+            <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
+          </section>
+        )}
+        {mode === "batches" && (
+          <section className="grid w-full max-w-3xl gap-5">
+            <div className="workspace-heading">
+              <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>Batches</h1>
+              <a className="inline-flex min-h-11 items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
+            </div>
+            <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
+            <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
+          </section>
+        )}
+        {mode === "workspace" && (
+          <>
+            <div className="workspace-heading">
+              <div className="workspace-intro">
+                <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>3D assets</h1>
+                <p>Generate 3D models from prompts or reference images.</p>
+              </div>
+              {jobs.data && <QueueStatus jobs={list} />}
+            </div>
+            {banners}
+            <div className="layout">
+              <Composer key={remix.seq} draft={remix.draft} dropZone />
+              <div className="grid min-w-0 gap-5">
+                <Library jobs={done} onPreview={(job, opener) => { setPreview({ job, opener }); }} />
+                <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
+              </div>
+            </div>
+          </>
+        )}
+      </DesktopShell>
       {dialog && (
         <Viewer
           job={dialog.job}
@@ -317,7 +318,19 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
           onRemix={() => { startRemix(dialog.job); if (preview) setPreview(null); else closeLinkedAsset(); }}
         />
       )}
-    </div>
+    </>
+  );
+}
+
+function QueueStatus({ jobs }: { jobs: Job[] }): ReactNode {
+  const queued = jobs.filter((job) => job.state === "pending" || job.state === "submitted").length;
+  const failed = jobs.filter((job) => job.state === "failed").length;
+  return (
+    <a className="workspace-queue-status" href="#queue-heading">
+      <span>{queued > 0 ? `${plural(queued, "job", "jobs")} in queue` : "No active jobs"}</span>
+      {failed > 0 && <><span aria-hidden="true">·</span><span>{`${String(failed)} failed`}</span></>}
+      <ArrowDown size={16} aria-hidden="true" />
+    </a>
   );
 }
 
@@ -356,9 +369,9 @@ function QualityControl({ value, onChange }: { value: QualityName; onChange: (q:
   return (
     <div className="col-span-full grid gap-1.5">
       <span className="font-semibold" id="quality-label">Quality</span>
-      <ToggleGroup type="single" variant="outline" aria-labelledby="quality-label" value={value} onValueChange={(v) => { const q = QUALITIES.find((x) => x.name === v); if (q) onChange(q.name); }} className="w-fit flex-wrap">
+      <ToggleGroup type="single" spacing={1} aria-labelledby="quality-label" value={value} onValueChange={(v) => { const q = QUALITIES.find((x) => x.name === v); if (q) onChange(q.name); }} className="quality-control">
         {QUALITIES.map((q) => (
-          <ToggleGroupItem key={q.name} value={q.name} className="min-w-16">{q.name}</ToggleGroupItem>
+          <ToggleGroupItem key={q.name} value={q.name} className="quality-option">{q.name}</ToggleGroupItem>
         ))}
       </ToggleGroup>
     </div>
@@ -457,22 +470,22 @@ function Composer({ draft, dropZone }: { draft: Draft | null; dropZone: boolean 
   };
   const generateLabel = count === 0 ? "Generate" : `Generate ${plural(count, "job", "jobs")}`;
   return (
-    <Card className="composer gap-0 p-4" aria-labelledby="new-batch" data-testid="composer">
-      <h2 id="new-batch" className="mb-3 text-[1.05rem] font-semibold">New batch</h2>
-      <form onSubmit={submit} className="grid gap-3.5">
+    <Card className="composer gap-0 p-0" aria-labelledby="new-batch" data-testid="composer">
+      <div className="panel-heading"><h2 id="new-batch">New batch</h2></div>
+      <form onSubmit={submit} className="composer-form">
         <div className="grid gap-1.5">
           <label className="font-semibold" htmlFor="prompts">Prompts</label>
-          <Textarea id="prompts" name="prompts" rows={4} autoComplete="off" placeholder="A mossy stone well, one prompt per line…" value={prompts} onChange={(e) => { setPrompts(e.target.value); }} className="min-h-24 text-[15px]" />
+          <Textarea id="prompts" name="prompts" rows={4} autoComplete="off" placeholder="A mossy stone well, one prompt per line…" value={prompts} onChange={(e) => { setPrompts(e.target.value); }} className="min-h-24 text-base" />
         </div>
         <div className="grid gap-1.5">
           <span className="font-semibold">Images</span>
-          <div className="grid grid-cols-2 gap-2">
+          <div className={dropZone ? "photo-shortcuts" : "grid grid-cols-2 gap-2"}>
             <PhotoButton capture onPick={addPhotos} />
             <PhotoButton capture={false} onPick={addPhotos} />
           </div>
           {!dropZone && files.length > 0 && <p className="font-semibold">{plural(files.length, "image chosen", "images chosen")}</p>}
           {dropZone && <label
-            className="relative grid cursor-pointer place-items-center gap-0.5 rounded-md border border-dashed border-input bg-black/20 p-3 text-center hover:bg-vh-control-bg-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring data-[over]:border-ring"
+            className="upload-zone"
             data-over={over ? "" : undefined}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }}
             onDragLeave={() => { setOver(false); }}
@@ -494,7 +507,7 @@ function Composer({ draft, dropZone }: { draft: Draft | null; dropZone: boolean 
             </div>
           )}
         </div>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-x-4 gap-y-3.5">
+        <div className="generation-settings">
           <QualityControl value={quality} onChange={setQuality} />
           {quality === "Ultra" && <p className="col-span-full text-sm text-muted-foreground">Ultra: best quality, about 10 min per job.</p>}
           <div className="grid gap-1.5">
@@ -519,10 +532,10 @@ function Composer({ draft, dropZone }: { draft: Draft | null; dropZone: boolean 
             <label className="font-semibold" htmlFor="shared-style">Shared style</label>
             <Button type="button" size="sm" disabled={files.length > 0 || shared === DEFAULT_SHARED_STYLE} onClick={() => { updateShared(DEFAULT_SHARED_STYLE); }}>Reset</Button>
           </div>
-          <Textarea id="shared-style" name="shared-style" rows={2} maxLength={MAX_SHARED_STYLE_CHARS} autoComplete="off" disabled={files.length > 0} value={shared} onChange={(e) => { updateShared(e.target.value); }} className="min-h-14 text-[15px]" />
+          <Textarea id="shared-style" name="shared-style" rows={2} maxLength={MAX_SHARED_STYLE_CHARS} autoComplete="off" disabled={files.length > 0} value={shared} onChange={(e) => { updateShared(e.target.value); }} className="min-h-14 text-base" />
           {files.length > 0 && <p className="text-sm text-muted-foreground">Shared style applies to prompts only.</p>}
         </div>
-        <Button type="submit" variant="generate" size="lg" data-generate="" disabled={count === 0 || mutation.isPending} className="w-full">{mutation.isPending ? "Adding…" : generateLabel}</Button>
+        <Button type="submit" variant="primary" size="lg" data-generate="" disabled={count === 0 || mutation.isPending} className="w-full"><Sparkles aria-hidden="true" />{mutation.isPending ? "Adding…" : generateLabel}</Button>
         <div aria-live="polite">
           {error && <ErrorText>{error}</ErrorText>}
           {status && <p role="status" className="text-muted-foreground">{status}</p>}
@@ -670,7 +683,7 @@ function BatchGroup({ jobs, all, est, now, open, onOpenChange }: { jobs: Job[]; 
   );
 }
 
-function Queue({ jobs, loading, error, showEmpty = false }: { jobs: Job[]; loading: boolean; error: Error | null; showEmpty?: boolean }): ReactNode {
+function Queue({ jobs, loading, error }: { jobs: Job[]; loading: boolean; error: Error | null }): ReactNode {
   const now = useNow();
   const [openState, setOpenState] = useState<Record<string, boolean>>({});
   // A group's first state comes from whether it had unfinished jobs when it first appeared; after that the
@@ -680,7 +693,12 @@ function Queue({ jobs, loading, error, showEmpty = false }: { jobs: Job[]; loadi
   const failedLoad = error && !(error instanceof ApiError && error.status === 401);
   if (!loading && !failedLoad && jobs.length === 0) {
     // The desktop queue hides when empty; the phone's Queue screen says so instead.
-    return showEmpty ? <Card className="p-4 text-muted-foreground" data-testid="queue">Nothing in the queue.</Card> : null;
+    return (
+      <Card className="gap-0 p-0" aria-labelledby="queue-heading" data-testid="queue">
+        <div className="panel-heading"><h2 id="queue-heading" tabIndex={-1}>Queue</h2></div>
+        <p className="p-4 text-muted-foreground">Nothing in the queue.</p>
+      </Card>
+    );
   }
   const est = estimates(jobs.map((j) => ({ id: j.id, state: j.state, running: j.running, queuePosition: j.queuePosition, faces: j.faces, tex: j.tex, queuedAt: j.queuedAt, startedAt: j.startedAt, finishedAt: j.finishedAt })), now);
   const batches: string[] = [];
@@ -697,17 +715,17 @@ function Queue({ jobs, loading, error, showEmpty = false }: { jobs: Job[]; loadi
     ["Failed", count((j) => j.state === "failed")],
   ];
   return (
-    <Card className="gap-3 p-4" aria-labelledby="queue-heading" data-testid="queue">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="queue-heading" className="text-[1.05rem] font-semibold">Queue</h2>
+    <Card className="gap-0 p-0" aria-labelledby="queue-heading" data-testid="queue">
+      <div className="panel-heading">
+        <h2 id="queue-heading" tabIndex={-1}>Queue</h2>
         <p data-testid="queue-summary" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {counts.map(([term, n]) => <span key={term}><span className="tabular-nums">{String(n)}</span>{` ${term}`}</span>)}
           {est.queueClear !== null && <span>{`Queue clear in about ${formatDuration(est.queueClear)}`}</span>}
         </p>
       </div>
-      {loading && <p className="text-muted-foreground">Loading…</p>}
-      {failedLoad && <ErrorText>{`Could not load jobs: ${error.message}`}</ErrorText>}
-      <ul className="grid gap-2.5">
+      {loading && <p className="px-4 pt-4 text-muted-foreground">Loading…</p>}
+      {failedLoad && <div className="px-4 pt-4"><ErrorText>{`Could not load jobs: ${error.message}`}</ErrorText></div>}
+      <ul className="grid gap-2.5 p-4 empty:p-0">
         {batches.map((b) => {
           const all = jobs.filter((j) => j.batchId === b);
           const open = openState[b] ?? firstOpen[b] ?? all.some((j) => j.state === "pending" || j.state === "submitted");
@@ -729,9 +747,9 @@ function Library({ jobs, onPreview }: { jobs: Job[]; onPreview: (j: Job, opener:
       .catch((e: unknown) => { setError(e instanceof Error ? e.message : "That action failed. Try again."); });
   };
   return (
-    <Card className="gap-3 p-4" aria-labelledby="library-heading">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="library-heading" className="text-[1.05rem] font-semibold">Library</h2>
+    <Card className="gap-0 p-0" aria-labelledby="library-heading">
+      <div className="panel-heading">
+        <h2 id="library-heading" tabIndex={-1}>Library</h2>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
           <span className="tabular-nums text-muted-foreground">{plural(jobs.length, "asset", "assets")}</span>
           {jobs.length > 0 && (
@@ -743,32 +761,34 @@ function Library({ jobs, onPreview }: { jobs: Job[]; onPreview: (j: Job, opener:
           <Button type="button" disabled={chosen.length === 0} onClick={exportSelected}>{chosen.length > 0 ? `Download selected (${String(chosen.length)})` : "Download selected"}</Button>
         </div>
       </div>
-      {error && <ErrorText>{error}</ErrorText>}
+      {error && <div className="px-4 pt-4"><ErrorText>{error}</ErrorText></div>}
       {jobs.length === 0 && (
-        <div className="grid gap-1 rounded-xl border border-dashed border-border px-4 py-8 text-center text-muted-foreground">
+        <div className="m-4 grid gap-1 rounded-xl border border-dashed border-border px-4 py-8 text-center text-muted-foreground">
           <strong>No assets yet</strong>
           <span>Finished models appear here. Add prompts or images to start a batch.</span>
         </div>
       )}
       <ul className="assets">
         {jobs.map((j) => (
-          <li key={j.id} className="asset grid min-w-0 content-start gap-2 rounded-xl border border-border bg-white/[.02] p-2.5" data-testid="asset" data-job-id={j.id}>
-            <button type="button" className="stage block aspect-square w-full cursor-zoom-in overflow-hidden rounded-md" aria-label={`Preview ${label(j)}`} onClick={(e) => { onPreview(j, e.currentTarget); }}>
+          <li key={j.id} className="asset" data-testid="asset" data-job-id={j.id}>
+            <button type="button" className="stage block aspect-[4/3] w-full cursor-zoom-in overflow-hidden" aria-label={`Preview ${label(j)}`} onClick={(e) => { onPreview(j, e.currentTarget); }}>
               <img src={`/api/assets/${j.id}/thumb`} alt={label(j)} width={256} height={256} loading="lazy" className="size-full object-contain" />
             </button>
-            <span data-testid="prompt-text" className="prompt clamp" title={label(j)}>{label(j)}</span>
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <StateBadge job={j} />
-              <div className="flex items-center gap-2">
-                <Checkbox id={`select-${j.id}`} checked={isSelected(j.id)} onCheckedChange={(c) => { toggle(j.id, c === true); }} aria-label={`Select ${label(j)}`} />
-                <label htmlFor={`select-${j.id}`}>Select</label>
+            <div className="asset-info">
+              <span data-testid="prompt-text" className="prompt clamp font-medium" title={label(j)}>{label(j)}</span>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <StateBadge job={j} />
+                <div className="flex items-center gap-2">
+                  <Checkbox id={`select-${j.id}`} checked={isSelected(j.id)} onCheckedChange={(c) => { toggle(j.id, c === true); }} aria-label={`Select ${label(j)}`} />
+                  <label htmlFor={`select-${j.id}`}>Select</label>
+                </div>
               </div>
-            </div>
-            <span className="text-sm text-muted-foreground">{qualityText(j)}</span>
-            {j.startedAt !== null && j.finishedAt !== null && <span className="text-sm text-muted-foreground">{`Generated in ${formatDuration(j.finishedAt - j.startedAt)}`}</span>}
-            <div className="flex flex-wrap gap-1.5">
-              <Button type="button" size="sm" aria-label={`Download ${label(j)}`} onClick={() => { window.location.assign(`/api/assets/${j.id}/model.glb`); }}>Download</Button>
-              <Button type="button" size="sm" variant="delete" aria-label={`Delete ${label(j)}`} onClick={() => { remove(j.id); }}>Delete</Button>
+              <span className="text-sm text-muted-foreground">{qualityText(j)}</span>
+              {j.startedAt !== null && j.finishedAt !== null && <span className="text-sm text-muted-foreground">{`Generated in ${formatDuration(j.finishedAt - j.startedAt)}`}</span>}
+              <div className="flex flex-wrap gap-1.5">
+                <Button type="button" size="sm" aria-label={`Download ${label(j)}`} onClick={() => { window.location.assign(`/api/assets/${j.id}/model.glb`); }}>Download</Button>
+                <Button type="button" size="sm" variant="delete" aria-label={`Delete ${label(j)}`} onClick={() => { remove(j.id); }}>Delete</Button>
+              </div>
             </div>
           </li>
         ))}

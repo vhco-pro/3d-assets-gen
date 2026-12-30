@@ -15,7 +15,7 @@ test.describe("installable", () => {
     expect(manifestRes.status()).toBe(200);
     expect(manifestRes.headers()["content-type"]).toBe("application/manifest+json");
     const manifest = (await manifestRes.json()) as { name: string; short_name: string; start_url: string; scope: string; display: string; background_color: string; theme_color: string; icons: { src: string; sizes: string; type: string; purpose?: string }[] };
-    expect(manifest).toMatchObject({ name: "Asset Studio", short_name: "Asset Studio", start_url: "/", scope: "/", display: "standalone", background_color: "#020814", theme_color: "#020814" });
+    expect(manifest).toMatchObject({ name: "Asset Studio", short_name: "Asset Studio", start_url: "/", scope: "/", display: "standalone", background_color: "#101216", theme_color: "#101216" });
     expect(manifest.icons.map((i) => `${i.sizes} ${i.purpose ?? "any"}`).sort()).toEqual(["192x192 any", "512x512 any", "512x512 maskable"]);
     for (const icon of [...manifest.icons.map((i) => i.src), "/apple-touch-icon.png"]) {
       const res = await request.get(new URL(icon, url).toString());
@@ -153,7 +153,7 @@ test.describe("phone shell", () => {
     expect(g.y).toBeGreaterThanOrEqual(0);
   });
 
-  test("asset page: a tile opens it, Back and ‹ Library return, links open it, resizes close it, unknown IDs are gone @phone @mobile-only", async ({ page }) => {
+  test("asset page: a tile opens it, browser Back and the Library button return, links open it, resizes close it, unknown IDs are gone @phone @mobile-only", async ({ page }) => {
     await phoneSignIn(page);
     await tab(page, "Library").click();
     await page.getByRole("button", { name: "Open a wooden treasure chest" }).click();
@@ -166,15 +166,15 @@ test.describe("phone shell", () => {
     for (const action of ["Download", "Delete"]) await expect(asset.getByRole("button", { name: action, exact: true })).toBeVisible();
     await expect(tabBar(page)).toBeVisible();
     await expect(tab(page, "Library")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("button", { name: "‹ Library" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Library", exact: true })).toBeVisible();
     await page.goBack();
     await expect(screen(page)).toHaveAttribute("data-screen", "library");
 
-    // Opened directly: ‹ Library stays inside the app, and Back afterwards leaves it.
+    // Opened directly: the Library button stays inside the app, and Back afterwards leaves it.
     const base = await fromBlank(page);
     await page.goto(`${shared().url}/?asset=${CHEST}`);
     await expect(page.getByTestId("asset-page")).toBeVisible();
-    await page.getByRole("button", { name: "‹ Library" }).click();
+    await page.getByRole("button", { name: "Library", exact: true }).click();
     await expect(screen(page)).toHaveAttribute("data-screen", "library");
     expect(query(page).get("tab")).toBe("library");
     expect(await page.evaluate(() => history.length)).toBe(base + 1);
@@ -768,7 +768,7 @@ test.describe("notifications switch", () => {
     try {
       await page.addInitScript(PUSH_STUB);
       await signIn(page, stack.url, stack.token);
-      await expect(page.getByTestId("queue")).toHaveCount(0);
+      await expect(page.getByTestId("queue")).toContainText("Nothing in the queue.");
       const sw = page.getByLabel(SWITCH, { exact: true });
       await expect(sw).toBeVisible();
       const s = await sw.boundingBox();
