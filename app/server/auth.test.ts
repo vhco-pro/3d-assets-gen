@@ -42,11 +42,11 @@ async function signIn(token: string, xff?: string): Promise<Response> {
   });
 }
 
-test("health is public and reveals only version, commit and ComfyUI state", async () => {
+test("health is public and reveals only version, commit, ComfyUI state and speech availability", async () => {
   const res = await call("GET", "/api/health");
   expect(res.status).toBe(200);
   const body = (await res.json()) as Record<string, unknown>;
-  expect(Object.keys(body).sort()).toEqual(["comfyui", "comfyuiVersion", "commit", "version"]);
+  expect(Object.keys(body).sort()).toEqual(["comfyui", "comfyuiVersion", "commit", "speech", "version"]);
 });
 
 test("every protected route refuses missing, wrong and forged credentials and accepts the bearer token", async () => {

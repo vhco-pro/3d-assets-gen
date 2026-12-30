@@ -20,6 +20,7 @@ import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUER
 import { estimates, formatDuration } from "./queue.ts";
 import { PhoneLibrary, PhoneShell } from "./Shell.tsx";
 import { Viewer } from "./Viewer.tsx";
+import { Voice, VoiceBatches } from "./Voice.tsx";
 
 export { label, stateTerm } from "./common.tsx";
 
@@ -63,14 +64,33 @@ export function App(): ReactNode {
 function Gate({ client }: { client: QueryClient }): ReactNode {
   const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => fetchSession(signal), staleTime: Infinity });
   const [override, setOverride] = useState<boolean | null>(null);
-  const signedIn = override ?? session.data ?? null;
+  const signedIn = override ?? session.data?.signedIn ?? null;
   const signOut = (): void => {
     client.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
     setOverride(false);
   };
   if (signedIn === null) return <main className="grid min-h-screen place-items-center text-muted-foreground">{session.isError ? "Could not reach Asset Studio." : "Loading…"}</main>;
+  if (!signedIn && session.data?.workos) return <WorkOSSignIn />;
   if (!signedIn) return <SignIn onSignedIn={() => { setOverride(true); }} />;
   return <Studio onUnauthorised={signOut} />;
+}
+
+function WorkOSSignIn(): ReactNode {
+  const query = new URLSearchParams(window.location.search);
+  const failed = query.get("sign-in") === "failed";
+  query.delete("sign-in");
+  const returnTo = query.size ? `/?${query.toString()}` : "/";
+  const login = `/api/auth/workos/login?${new URLSearchParams({ returnTo }).toString()}`;
+  return (
+    <main className="grid min-h-screen place-items-center p-4">
+      <Card className="grid w-full max-w-sm gap-4 p-6" aria-labelledby="signin-title">
+        <Brand />
+        <h2 id="signin-title" className="sr-only">Sign in</h2>
+        <Button asChild><a href={login}>Sign in with WorkOS</a></Button>
+        {failed && <ErrorText>Sign-in failed. Try again with an email address approved for Asset Studio.</ErrorText>}
+      </Card>
+    </main>
+  );
 }
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }): ReactNode {
@@ -223,11 +243,15 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     let content: ReactNode;
     if (route.asset !== null) {
       content = assetJob ? <AssetPage job={assetJob} onLibrary={phoneLibrary} onRemix={() => { startRemix(assetJob); goTab("create"); }} /> : assetGone ? <AssetGone onLibrary={phoneLibrary} /> : <p className="text-muted-foreground">Loading…</p>;
+    } else if (route.tab === "voice") {
+      content = <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />;
     } else if (route.tab === "queue") {
       content = (
         <section data-screen="queue" className="grid gap-4">
           <Card className="p-4"><NotifySwitch n={notifications} /></Card>
+          <a className="inline-flex min-h-11 w-fit items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
           <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
+          <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
         </section>
       );
     } else if (route.tab === "library") {
@@ -242,12 +266,18 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     );
   }
 
+  const skipId = route.tab === "voice" ? "voice-main" : route.tab === "queue" ? "batches-main" : "library-heading";
   const dialog = preview ?? (assetJob ? { job: assetJob, opener: null } : null);
   return (
     <div>
-      <a className="skip" href="#library-heading">Skip to library</a>
+      <a className="skip" href={`#${skipId}`}>Skip to content</a>
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
         <Brand />
+        <nav aria-label="Studio modes" className="flex items-center gap-4 text-sm">
+          <a className="py-2 hover:underline" href={tabHref("create")} aria-current={route.tab !== "voice" && route.tab !== "queue" ? "page" : undefined}>3D models</a>
+          <a className="py-2 hover:underline" href={tabHref("voice")} aria-current={route.tab === "voice" ? "page" : undefined}>Voice</a>
+          <a className="py-2 hover:underline" href={tabHref("queue")} aria-current={route.tab === "queue" ? "page" : undefined}>Batches</a>
+        </nav>
         {comfy === "reachable" && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <span className="size-2 rounded-full bg-current" aria-hidden="true" />
@@ -256,14 +286,28 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         )}
       </header>
       {banners}
-      <main className="layout">
+      {route.tab === "voice" ? (
+        <main id="voice-main" className="mx-auto max-w-3xl p-4 sm:p-6">
+          <h2 className="mb-4 text-xl font-semibold">Voice</h2>
+          <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
+        </main>
+      ) : route.tab === "queue" ? (
+        <main id="batches-main" className="mx-auto grid max-w-3xl gap-5 p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-semibold">Batches</h2>
+            <a className="inline-flex min-h-11 items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
+          </div>
+          <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
+          <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
+        </main>
+      ) : <main className="layout">
         <Composer key={remix.seq} draft={remix.draft} dropZone />
         <div className="grid min-w-0 gap-5">
           <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
           <Card className="p-4" data-testid="notifications"><NotifySwitch n={notifications} /></Card>
           <Library jobs={done} onPreview={(job, opener) => { setPreview({ job, opener }); }} />
         </div>
-      </main>
+      </main>}
       {dialog && (
         <Viewer
           job={dialog.job}

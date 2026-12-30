@@ -1,15 +1,15 @@
 // The phone layout below 1024 pixels: a top bar with the screen title, one screen at a time, and a fixed bottom
 // tab bar with Create, Queue and Library (feature document asset-studio-mobile, Design > Layout and navigation).
-import { Images, ListOrdered, SquarePen } from "lucide-react";
+import { Images, ListOrdered, Mic, SquarePen } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import type { Job } from "./api.ts";
 import { ErrorText, label, plural, qualityText, useSelection } from "./common.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
-import { tabHref, type Tab } from "./nav.ts";
+import { TABS, tabHref, type Tab } from "./nav.ts";
 
-const TITLES: Record<Tab, string> = { create: "Create", queue: "Queue", library: "Library" };
-const ICONS: Record<Tab, typeof Images> = { create: SquarePen, queue: ListOrdered, library: Images };
+const TITLES: Record<Tab, string> = { create: "Create", voice: "Voice", queue: "Queue", library: "Library" };
+const ICONS: Record<Tab, typeof Images> = { create: SquarePen, voice: Mic, queue: ListOrdered, library: Images };
 
 function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void }): ReactNode {
   const click = (tab: Tab) => (e: MouseEvent<HTMLAnchorElement>): void => {
@@ -20,7 +20,7 @@ function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void })
   };
   return (
     <nav aria-label="Screens" className="tabbar">
-      {(["create", "queue", "library"] as const).map((tab) => {
+      {TABS.map((tab) => {
         const Icon = ICONS[tab];
         const on = tab === current;
         return (

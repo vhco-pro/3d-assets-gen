@@ -1,14 +1,15 @@
 // POST /api/batches: validation, streamed uploads, idempotent batch IDs and the transactional insert.
 import busboy from "busboy";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { createWriteStream, mkdirSync, renameSync, rmSync, type WriteStream } from "node:fs";
 import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import { DETAILS, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIANTS, planJobs, TEXTURES, ULTRA_MESSAGE, validPairing, type Presets } from "../pipeline/presets.ts";
 import type { Config } from "./config.ts";
-import { jobView, type JobRow } from "./jobs.ts";
+import { jobView, jobWithBatch, unfinishedJobs, type JobRow } from "./jobs.ts";
 import type { Store } from "./store.ts";
+import { SPEECH_DIRECTION_LIMIT, SPEECH_ENGINE, SPEECH_MAX_LINES, SPEECH_MAX_TAKES, SPEECH_QUEUE_LIMIT, SPEECH_REVISION, SPEECH_TEXT_LIMIT } from "../pipeline/speech.ts";
 
 const MiB = 1024 * 1024;
 export const JSON_BATCH_LIMIT = MiB;
@@ -21,6 +22,7 @@ export interface BatchContext {
   store: Store;
   config: Config;
   now: () => number;
+  speechReady?: boolean;
   /** Test-only kill point, inside the transaction after the uploads rename and before the commit. */
   faults?: { afterRename?: () => void };
 }
@@ -228,12 +230,56 @@ function existingBatch(store: Store, id: string): { hash: string } | null {
 }
 
 function batchJobs(store: Store, id: string): ReturnType<typeof jobView>[] {
-  const rows = store.db.query("SELECT * FROM jobs WHERE batch_id = ? ORDER BY position").all(id) as JobRow[];
+  const rows = store.db.query(`${jobWithBatch} WHERE j.batch_id = ? ORDER BY j.position`).all(id) as JobRow[];
   return rows.map((r) => jobView(r, null));
 }
 
 function json(status: number, body: unknown): Response {
   return Response.json(body, { status });
+}
+
+function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchContext): Response {
+  const { text, direction, takes } = raw;
+  const legacy = raw.lines === undefined;
+  const lines: unknown[] = legacy ? [text] : Array.isArray(raw.lines) ? raw.lines as unknown[] : [];
+  if (lines.length === 0 || !lines.every((line): line is string => (
+    typeof line === "string" && line.trim().length > 0 && line.length <= SPEECH_TEXT_LIMIT && (legacy || !/[\r\n]/.test(line))
+  ))) {
+    return fail(400, `Enter dialogue of up to ${String(SPEECH_TEXT_LIMIT)} characters per line.`);
+  }
+  if (typeof direction !== "string" || !direction.trim() || direction.length > SPEECH_DIRECTION_LIMIT) {
+    return fail(400, `Describe the voice in up to ${String(SPEECH_DIRECTION_LIMIT)} characters.`);
+  }
+  if (typeof takes !== "number" || !Number.isInteger(takes) || takes < 1 || takes > SPEECH_MAX_TAKES) {
+    return fail(400, `Choose 1 to ${String(SPEECH_MAX_TAKES)} takes.`);
+  }
+  const total = lines.length * takes;
+  if (lines.length > SPEECH_MAX_LINES) fail(400, `Enter up to ${String(SPEECH_MAX_LINES)} dialogue lines per batch.`);
+  const { store } = ctx;
+  const hash = createHash("sha256").update(JSON.stringify(["speech", legacy ? text : lines, direction, takes])).digest("hex");
+  return store.db.transaction((): Response => {
+    const previous = existingBatch(store, id);
+    if (previous) {
+      if (previous.hash !== hash) fail(409, `Batch ID ${id} was already used for different content.`);
+      return json(200, { batch: { id, jobs: batchJobs(store, id) } });
+    }
+    if (!ctx.speechReady) fail(503, "Speech generation is currently unavailable.");
+    if (unfinishedJobs(store, "speech") + total > SPEECH_QUEUE_LIMIT) fail(409, "Wait for some voice takes to finish before adding more.");
+    const now = ctx.now();
+    const seed = randomInt(MAX_SEED + 1 - total);
+    const presets = JSON.stringify({ speech: { lines: lines.length, takes } });
+    store.db.run("INSERT INTO batches (id, kind, presets, hash, created_at, media) VALUES (?, 'prompt', ?, ?, ?, 'speech')", [id, presets, hash, now]);
+    const insert = store.db.prepare(`INSERT INTO jobs
+      (id, batch_id, position, kind, prompt, engine, faces, style, seed, state, created_at, queued_at, media, speech_direction, speech_revision)
+      VALUES (?, ?, ?, 'prompt', ?, ?, 0, 0, ?, 'pending', ?, ?, 'speech', ?, ?)`);
+    lines.forEach((line, index) => {
+      for (let take = 0; take < takes; take++) {
+        const position = index * takes + take;
+        insert.run(crypto.randomUUID(), id, position, line, SPEECH_ENGINE, seed + position, now, now, direction, SPEECH_REVISION);
+      }
+    });
+    return json(201, { batch: { id, jobs: batchJobs(store, id) } });
+  }).immediate();
 }
 
 export async function createBatch(req: Request, ctx: BatchContext): Promise<Response> {
@@ -259,6 +305,7 @@ export async function createBatch(req: Request, ctx: BatchContext): Promise<Resp
         if (e instanceof HttpError) throw e;
         return fail(400, "The batch is not valid JSON.");
       }
+      if (isRecord(raw) && raw.kind === "speech") return createSpeechBatch(id, raw, ctx);
       if (!isRecord(raw) || raw.kind !== "prompt" || !Array.isArray(raw.prompts)) return fail(400, "A JSON batch needs kind \"prompt\" and a prompts list.");
       presets = parsePresets(raw.presets);
       kind = "prompt";
@@ -299,7 +346,7 @@ export async function createBatch(req: Request, ctx: BatchContext): Promise<Resp
       if (again) {
         return again.hash === hash ? json(200, { batch: { id, jobs: batchJobs(store, id) } }) : fail(409, `Batch ID ${id} was already used for different content.`);
       }
-      const unfinished = (store.db.query("SELECT COUNT(*) AS n FROM jobs WHERE state IN ('pending', 'submitted')").get() as { n: number }).n;
+      const unfinished = unfinishedJobs(store, "model");
       if (unfinished + planned.length > config.limits.unfinishedJobs) {
         fail(409, `There can be at most ${String(config.limits.unfinishedJobs)} unfinished jobs; this batch would make ${String(unfinished + planned.length)}.`);
       }

@@ -28,7 +28,7 @@ export function batchDelivery(config: Config, now: () => number) {
 
   return async (req: Request, store: Store, batchId: string, action: string): Promise<Response | null> => {
     const batch = readBatch(store, batchId);
-    if (!batch || batch.purging) return Response.json({ error: "No such batch." }, { status: 404 });
+    if (!batch || batch.media !== "model" || batch.purging) return Response.json({ error: "No such batch." }, { status: 404 });
 
     if (action === "receipt" && req.method === "DELETE") {
       const cancelled = store.db.run("UPDATE batches SET verified_at = NULL, delete_at = NULL, receipt_version = receipt_version + 1 WHERE id = ? AND purging = 0 AND delete_at IS NOT NULL", [batchId]);
@@ -75,7 +75,7 @@ export function batchDelivery(config: Config, now: () => number) {
           }
         }
         const current = readBatch(store, batchId);
-        if (!current || current.purging || revision !== batchRevision(current, jobsInBatch(store, batchId))) {
+        if (!current || current.media !== "model" || current.purging || revision !== batchRevision(current, jobsInBatch(store, batchId))) {
           return conflict("The batch changed. Start the download again.");
         }
         const id = crypto.randomUUID();
@@ -109,7 +109,7 @@ export function batchDelivery(config: Config, now: () => number) {
       const receipt = store.db.transaction(() => {
         const current = readBatch(store, batchId);
         const jobs = jobsInBatch(store, batchId);
-        if (!current || current.purging || !settled(jobs) || transfer.revision !== batchRevision(current, jobs)) {
+        if (!current || current.media !== "model" || current.purging || !settled(jobs) || transfer.revision !== batchRevision(current, jobs)) {
           return conflict("The batch changed. Start the download again.");
         }
         const time = now();

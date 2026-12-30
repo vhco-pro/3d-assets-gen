@@ -6,13 +6,14 @@ import type { JobRow } from "./jobs.ts";
 import type { Store } from "./store.ts";
 
 interface BatchRow {
+  media: "model" | "speech";
   delete_at: number | null;
   receipt_version: number;
   purging: number;
 }
 
 export function readBatch(store: Store, id: string): BatchRow | null {
-  return store.db.query<BatchRow, [string]>("SELECT delete_at, receipt_version, purging FROM batches WHERE id = ?").get(id);
+  return store.db.query<BatchRow, [string]>("SELECT media, delete_at, receipt_version, purging FROM batches WHERE id = ?").get(id);
 }
 
 export function jobsInBatch(store: Store, id: string): JobRow[] {
@@ -30,6 +31,10 @@ export function settled(jobs: JobRow[]): boolean {
 }
 
 const active = new WeakMap<Store, Map<string, number>>();
+
+export function batchDownloadActive(store: Store, id: string): boolean {
+  return active.get(store)?.has(id) ?? false;
+}
 
 export function holdBatchFiles(store: Store, batchIds: string[]): () => void {
   const counts = active.get(store) ?? new Map<string, number>();
@@ -77,10 +82,10 @@ export function downloadStream(store: Store, batchIds: string[], stream: Readabl
 }
 
 export function sweepExpiredBatches(store: Store, config: Config, now: number): void {
-  const due = store.db.query<{ id: string }, [number]>("SELECT id FROM batches WHERE delete_at <= ?").all(now);
+  const due = store.db.query<{ id: string }, [number]>("SELECT id FROM batches WHERE delete_at <= ? AND media = 'model'").all(now);
   for (const { id } of due) {
-    const claim = store.db.run("UPDATE batches SET purging = 1 WHERE id = ? AND delete_at <= ?", [id, now]);
-    if (!claim.changes || active.get(store)?.has(id)) continue;
+    const claim = store.db.run("UPDATE batches SET purging = 1 WHERE id = ? AND delete_at <= ? AND media = 'model'", [id, now]);
+    if (!claim.changes || batchDownloadActive(store, id)) continue;
     try {
       for (const job of jobsInBatch(store, id)) {
         rmSync(assetDir(config, job.id), { recursive: true, force: true });

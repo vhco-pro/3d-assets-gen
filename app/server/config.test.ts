@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, loadConfig } from "./config.ts";
+import { ConfigError, loadConfig, workosFromEnv } from "./config.ts";
 
 const TOKEN = "ZGV2LXRva2VuLW5vdC1mb3ItcHJvZHVjdGlvbi0wMDA";
 let dir: string;
@@ -50,4 +50,21 @@ test("unknown keys, bad types and short tokens are refused", () => {
   expect(() => loadConfig(write("token: dev-token-not-for-production\n"))).toThrow(/43/);
   expect(() => loadConfig(write(`token: "${TOKEN.slice(0, 42)}"\n`))).toThrow(ConfigError);
   expect(() => loadConfig(write("listen: 1\n"))).toThrow(ConfigError);
+});
+
+test("WorkOS mode requires a complete configuration and an exact HTTPS callback", () => {
+  const env = {
+    WORKOS_CLIENT_ID: "client_example",
+    WORKOS_REDIRECT_URI: "https://studio.example.com/api/auth/workos/callback",
+    WORKOS_SESSION_SECRET: TOKEN,
+    WORKOS_ALLOWED_EMAILS: "OWNER@example.com, friend@example.com, owner@example.com",
+  };
+  expect(workosFromEnv({})).toBeUndefined();
+  expect(workosFromEnv(env)?.allowedEmails).toEqual(["owner@example.com", "friend@example.com"]);
+  for (const key of Object.keys(env)) expect(() => workosFromEnv({ ...env, [key]: "" })).toThrow(ConfigError);
+  for (const uri of ["http://studio.example.com/api/auth/workos/callback", "https://studio.example.com/other",
+    "https://user@studio.example.com/api/auth/workos/callback", "https://studio.example.com/api/auth/workos/callback?test=1"]) {
+    expect(() => workosFromEnv({ ...env, WORKOS_REDIRECT_URI: uri })).toThrow(ConfigError);
+  }
+  expect(() => workosFromEnv({ ...env, WORKOS_ALLOWED_EMAILS: "owner@example.com,*@*" })).toThrow(ConfigError);
 });

@@ -2,9 +2,9 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
-import { completeAsset, removeComfyFiles, assetDir } from "./files.ts";
+import { completeAsset, removeComfyFiles, assetDir, speechAsset } from "./files.ts";
 import { getJob, type JobRow } from "./jobs.ts";
-import { downloadStream } from "./retention.ts";
+import { batchDownloadActive, downloadStream } from "./retention.ts";
 import type { Store } from "./store.ts";
 
 export function slugFor(text: string): string {
@@ -33,10 +33,36 @@ export function downloadAsset(store: Store, config: Config, id: string, what: st
   return new Response(downloadStream(store, [job.batch_id], file.stream()), { headers });
 }
 
+export async function speechAudio(store: Store, config: Config, id: string, range: string | null, download: boolean): Promise<Response> {
+  const job = getJob(store, id);
+  const file = Bun.file(speechAsset(config, id));
+  if (job?.media !== "speech" || job.state !== "done" || !(await file.exists())) {
+    return Response.json({ error: "No such voice take." }, { status: 404 });
+  }
+  const size = file.size;
+  const headers = new Headers({ "content-type": "audio/wav", "cache-control": "private, no-store", "accept-ranges": "bytes" });
+  if (download) headers.set("content-disposition", `attachment; filename="voice-${id.slice(0, 8)}.wav"`);
+  if (range === null) return new Response(file, { headers });
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  const first = match?.[1] ?? "";
+  const last = match?.[2] ?? "";
+  const start = first ? Number(first) : Math.max(0, size - Number(last));
+  const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
+  if (!match || (!first && !last) || !Number.isSafeInteger(start) || start >= size || end < start) {
+    headers.set("content-range", `bytes */${String(size)}`);
+    return new Response(null, { status: 416, headers });
+  }
+  headers.set("content-range", `bytes ${String(start)}-${String(end)}/${String(size)}`);
+  return new Response(file.slice(start, end + 1), { status: 206, headers });
+}
+
 /** Deletes a finished, failed or cancelled job; its files go after the row, and anything left is swept later. */
 export function deleteJob(store: Store, config: Config, id: string): Response {
   const job = getJob(store, id);
   if (!job) return Response.json({ error: "No such job." }, { status: 404 });
+  if (job.media === "speech" && batchDownloadActive(store, job.batch_id)) {
+    return Response.json({ error: "Wait until the voice batch download finishes before deleting a take." }, { status: 409 });
+  }
   if (job.batch_delete_at != null) return Response.json({ error: "Cancel scheduled batch deletion before deleting a job." }, { status: 409 });
   const lastOfBatch = store.db.transaction((): boolean | null => {
     const res = store.db.run("DELETE FROM jobs WHERE id = ? AND state IN ('done', 'failed', 'cancelled')", [id]);

@@ -3,10 +3,11 @@ import { statSync } from "node:fs";
 import { baseName, deleteJob, downloadAsset } from "./assets.ts";
 import { batchDelivery } from "./batch-delivery.ts";
 import type { Config } from "./config.ts";
-import { completeAsset } from "./files.ts";
+import { completeAsset, speechAsset } from "./files.ts";
 import type { ExtraRoutes } from "./http.ts";
-import { getJob, type JobRow } from "./jobs.ts";
+import { getJob, speechPosition, type JobRow } from "./jobs.ts";
 import { batchRevision, downloadStream, jobsInBatch, readBatch, settled } from "./retention.ts";
+import { SPEECH_MAX_LINES } from "../pipeline/speech.ts";
 import type { Store } from "./store.ts";
 
 export { slugFor } from "./assets.ts";
@@ -206,6 +207,47 @@ function zipResponse(store: Store, jobs: Selected, filename: string): Response {
   });
 }
 
+async function voiceExport(req: Request, store: Store, config: Config, id: string): Promise<Response> {
+  const batch = UUID.test(id) ? readBatch(store, id) : null;
+  if (batch?.media !== "speech" || batch.purging) return Response.json({ error: "No such voice batch." }, { status: 404 });
+
+  const body: unknown = await req.json().catch(() => null);
+  const ids = typeof body === "object" && body !== null && "jobs" in body ? body.jobs : null;
+  const selectionError = () => Response.json({ error: "Choose one take for each line in this batch." }, { status: 400 });
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > SPEECH_MAX_LINES) return selectionError();
+
+  const selected = new Map<number, { job: JobRow; take: number }>();
+  for (const jobId of ids as unknown[]) {
+    const job = typeof jobId === "string" && UUID.test(jobId) ? getJob(store, jobId) : null;
+    if (job?.batch_id !== id || job.media !== "speech") return selectionError();
+    const { speechLine, speechTake, speechLines } = speechPosition(job);
+    if (ids.length !== speechLines || selected.has(speechLine)) return selectionError();
+    selected.set(speechLine, { job, take: speechTake });
+  }
+
+  const entries: Entry[] = [];
+  const manifest: Record<string, unknown>[] = [];
+  let bytes = 0;
+  for (const [line, { job, take }] of [...selected].sort(([a], [b]) => a - b)) {
+    const path = speechAsset(config, job.id);
+    const info = job.state === "done" ? statSync(path, { throwIfNoEntry: false }) : undefined;
+    if (!info?.isFile()) return Response.json({ error: "Every selected take needs a finished WAV." }, { status: 409 });
+    bytes += info.size;
+    const name = `line-${String(line).padStart(3, "0")}.wav`;
+    entries.push({ name, path });
+    manifest.push({ line, take, file: name, text: job.prompt, direction: job.speech_direction, seed: job.seed, modelRevision: job.speech_revision });
+  }
+  if (bytes > MAX_EXPORT_BYTES) return Response.json({ error: "WAV exports can be up to 2 GiB." }, { status: 413 });
+  entries.push({ name: "manifest.json", data: new TextEncoder().encode(JSON.stringify({ schema: 1, lines: manifest }, null, 2)) });
+  return new Response(downloadStream(store, [id], zipStream(entries)), {
+    headers: {
+      "content-type": "application/zip",
+      "content-disposition": `attachment; filename="voice-${id.slice(0, 8)}.zip"`,
+      "cache-control": "private, no-store",
+    },
+  });
+}
+
 export function assetRoutes(config: Config, now: () => number = Date.now): ExtraRoutes {
   const delivery = batchDelivery(config, now);
   const links = new Map<string, Pending>();
@@ -215,6 +257,8 @@ export function assetRoutes(config: Config, now: () => number = Date.now): Extra
   return {
     async api(req: Request, url: URL, store: Store): Promise<Response | null> {
       const path = url.pathname;
+      const voice = /^\/api\/batches\/([^/]+)\/voice-export$/.exec(path);
+      if (voice && req.method === "POST") return voiceExport(req, store, config, voice[1] ?? "");
       const batch = /^\/api\/batches\/([^/]+)\/(download|transfer|receipt)(?:\/(\d+))?$/.exec(path);
       if (batch) {
         const [, id = "", action = "", part] = batch;
@@ -222,7 +266,7 @@ export function assetRoutes(config: Config, now: () => number = Date.now): Extra
         if (part === undefined && action !== "download") return delivery(req, store, id, action);
         if (action === "download" && req.method === "GET") {
           const row = readBatch(store, id);
-          if (!row || row.purging) return Response.json({ error: "No such batch." }, { status: 404 });
+          if (!row || row.media !== "model" || row.purging) return Response.json({ error: "No such batch." }, { status: 404 });
           const jobs = jobsInBatch(store, id);
           if (!settled(jobs)) return Response.json({ error: "Wait until the batch finishes before downloading." }, { status: 409 });
           const selected = select(store, config, jobs.filter((job) => job.state === "done").map((job) => job.id));

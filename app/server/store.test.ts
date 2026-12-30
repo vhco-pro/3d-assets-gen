@@ -24,20 +24,54 @@ test("a fresh store uses the latest schema in WAL mode and writes no backup", ()
   expect(backups()).toEqual([]);
 });
 
-test("schema 3 preserves existing batches without scheduling deletion", () => {
+test("schema 4 preserves existing batches without scheduling deletion", () => {
   const old = openStore(dir, { migrations: MIGRATIONS.slice(0, 2) });
   old.db.run("INSERT INTO batches (id, kind, presets, hash, created_at) VALUES ('old', 'prompt', '{}', 'h', 1)");
   old.db.run(`INSERT INTO jobs (id, batch_id, position, kind, prompt, engine, faces, tex, style, seed, state, created_at)
     VALUES ('model', 'old', 0, 'prompt', 'a crate', 'trellis', 10000, 2048, 1, 7, 'done', 1234)`);
   old.close();
   const upgraded = openStore(dir);
-  expect(upgraded.schemaVersion()).toBe(3);
+  expect(upgraded.schemaVersion()).toBe(4);
   expect(upgraded.db.query("SELECT delete_at, verified_at, purging FROM batches WHERE id = 'old'").get()).toEqual({
     delete_at: null, verified_at: null, purging: 0,
   });
   expect(upgraded.db.query("SELECT state FROM jobs WHERE id = 'model'").get()).toEqual({ state: "done" });
   upgraded.close();
   expect(backups()[0]).toMatch(/^schema-2-\d+\.sqlite$/);
+});
+
+test("schema 4 upgrades the deployed voice schema 3 and preserves its jobs", () => {
+  const legacyVoice = openStore(dir, { migrations: [...MIGRATIONS.slice(0, 2), (db) => {
+    db.run("ALTER TABLE batches ADD COLUMN media TEXT NOT NULL DEFAULT 'model' CHECK (media IN ('model', 'speech'))");
+    db.run("ALTER TABLE jobs ADD COLUMN media TEXT NOT NULL DEFAULT 'model' CHECK (media IN ('model', 'speech'))");
+    db.run("ALTER TABLE jobs ADD COLUMN speech_direction TEXT");
+    db.run("ALTER TABLE jobs ADD COLUMN speech_revision TEXT");
+  }] });
+  legacyVoice.db.run("INSERT INTO batches (id, kind, presets, hash, created_at, media) VALUES ('voice', 'prompt', '{}', 'h', 1, 'speech')");
+  legacyVoice.db.run(`INSERT INTO jobs (id, batch_id, position, kind, prompt, engine, faces, style, seed, state, created_at, media, speech_direction, speech_revision)
+    VALUES ('take', 'voice', 0, 'prompt', 'line', 'qwen3-voice-design', 0, 0, 7, 'done', 1234, 'speech', 'quiet', 'r1')`);
+  legacyVoice.close();
+  const upgraded = openStore(dir);
+  expect(upgraded.schemaVersion()).toBe(4);
+  expect(upgraded.db.query("SELECT media, delete_at FROM batches WHERE id = 'voice'").get()).toEqual({ media: "speech", delete_at: null });
+  expect(upgraded.db.query("SELECT media, speech_direction, speech_revision FROM jobs WHERE id = 'take'").get())
+    .toEqual({ media: "speech", speech_direction: "quiet", speech_revision: "r1" });
+  upgraded.close();
+  expect(backups()[0]).toMatch(/^schema-3-\d+\.sqlite$/);
+});
+
+test("schema 4 upgrades the retention schema 3 without changing a deadline", () => {
+  const legacyRetention = openStore(dir, { migrations: MIGRATIONS.slice(0, 3) });
+  legacyRetention.db.run("INSERT INTO batches (id, kind, presets, hash, created_at, verified_at, delete_at) VALUES ('verified', 'prompt', '{}', 'h', 1, 1000, 604801000)");
+  legacyRetention.db.run("INSERT INTO retired_batches (id) VALUES ('expired')");
+  legacyRetention.close();
+  const upgraded = openStore(dir);
+  expect(upgraded.schemaVersion()).toBe(4);
+  expect(upgraded.db.query("SELECT media, verified_at, delete_at FROM batches WHERE id = 'verified'").get())
+    .toEqual({ media: "model", verified_at: 1000, delete_at: 604801000 });
+  expect(upgraded.db.query("SELECT id FROM retired_batches").get()).toEqual({ id: "expired" });
+  upgraded.close();
+  expect(backups()[0]).toMatch(/^schema-3-\d+\.sqlite$/);
 });
 
 test("a database from a newer schema is refused with both versions in the message", () => {
