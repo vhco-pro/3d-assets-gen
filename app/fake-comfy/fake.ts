@@ -220,20 +220,26 @@ export class FakeComfy {
           const filename = `${String(node.inputs.attempt_id)}.wav`;
           const extension = this.speechProtocol === 2 && node.inputs.protocol === 2 ? "voice2" : "json";
           const requestFile = join(this.opts.inputDir, "asset-studio", `${String(node.inputs.job_id)}.${extension}`);
-          if (!existsSync(requestFile)) {
-            error = "The speech worker could not load its request.";
-            break;
-          }
-          const request = JSON.parse(readFileSync(requestFile, "utf8")) as {
-            protocol?: number; design?: { sample_rate?: number }; direction?: string;
-          };
-          const structured = this.speechProtocol === 2 && request.protocol === 2 && request.design;
-          if (!structured && typeof request.direction !== "string") {
-            error = "The speech worker could not finish this take.";
-            break;
+          let rate = 24000;
+          try {
+            const request = JSON.parse(readFileSync(requestFile, "utf8")) as {
+              protocol?: number; design?: { sample_rate?: number }; direction?: string;
+            };
+            const structured = extension === "voice2" && request.protocol === 2 && request.design;
+            if (!structured && typeof request.direction !== "string") {
+              error = "The speech worker could not finish this take.";
+              break;
+            }
+            if (structured) rate = structured.sample_rate ?? rate;
+          } catch (failure) {
+            // The browser harness runs the app as another UID. Legacy takes have a fixed sample rate.
+            if (extension !== "json" || (failure as NodeJS.ErrnoException).code !== "EACCES") {
+              error = "The speech worker could not load its request.";
+              break;
+            }
           }
           mkdirSync(join(this.opts.outputDir, subfolder), { recursive: true });
-          writeFileSync(join(this.opts.outputDir, subfolder, filename), silentWave(structured ? structured.sample_rate ?? 24000 : 24000));
+          writeFileSync(join(this.opts.outputDir, subfolder, filename), silentWave(rate));
           outputs[nodeId] = { audio: [{ filename, subfolder, type: "output" }] };
           continue;
         }
