@@ -11,6 +11,10 @@ export function assetDir(config: Config, jobId: string): string {
   return join(config.dataDir, "assets", jobId);
 }
 
+export function speechAsset(config: Config, jobId: string): string {
+  return join(assetDir(config, jobId), "audio.wav");
+}
+
 export function uploadPath(config: Config, job: Pick<JobRow, "batch_id" | "position" | "upload_ext">): string {
   return join(config.dataDir, "uploads", job.batch_id, `${String(job.position)}.${job.upload_ext ?? "png"}`);
 }

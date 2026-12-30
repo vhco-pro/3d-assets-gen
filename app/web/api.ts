@@ -30,6 +30,7 @@ export interface Job {
   finishedAt: number | null;
   sharedStyle: string | null;
   sourceReady: boolean;
+  direction?: string;
 }
 
 export interface Health {
@@ -37,6 +38,7 @@ export interface Health {
   commit: string;
   comfyui: "reachable" | "offline" | "incompatible";
   comfyuiVersion: string | null;
+  speech?: boolean;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -70,10 +72,19 @@ export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
   return body as unknown as Health;
 }
 
-export async function fetchJobs(signal?: AbortSignal): Promise<Job[]> {
-  const body: unknown = await (await call("/api/jobs", {}, signal)).json();
+export async function fetchJobs(signal?: AbortSignal, media: "model" | "speech" = "model"): Promise<Job[]> {
+  const body: unknown = await (await call(media === "speech" ? "/api/jobs?media=speech" : "/api/jobs", {}, signal)).json();
   if (!isRecord(body) || !Array.isArray(body.jobs)) throw new ApiError(0, "Unexpected job list from the server.");
   return body.jobs.map(parseJob);
+}
+
+export async function submitSpeech(batch: { id: string; text: string; direction: string; takes: number }): Promise<void> {
+  const { id, ...fields } = batch;
+  await call("/api/batches", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-batch-id": id },
+    body: JSON.stringify({ kind: "speech", ...fields }),
+  });
 }
 
 export async function fetchSession(signal?: AbortSignal): Promise<boolean> {

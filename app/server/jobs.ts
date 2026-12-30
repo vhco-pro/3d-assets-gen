@@ -1,6 +1,7 @@
 // Job rows, their API view, listing, cancel requests and retries.
 import type { Config } from "./config.ts";
 import type { Store } from "./store.ts";
+import { SPEECH_QUEUE_LIMIT } from "../pipeline/speech.ts";
 
 export type JobState = "pending" | "submitted" | "done" | "failed" | "cancelled";
 
@@ -12,7 +13,10 @@ export interface JobRow {
   prompt: string | null;
   upload_name: string | null;
   upload_ext: string | null;
-  engine: "trellis" | "hunyuan";
+  engine: "trellis" | "hunyuan" | "qwen3-voice-design";
+  media?: "model" | "speech";
+  speech_direction?: string | null;
+  speech_revision?: string | null;
   shared_style: string | null;
   queued_at: number | null;
   faces: number;
@@ -63,6 +67,8 @@ export interface JobView {
   sharedStyle: string | null;
   sourceReady: boolean;
   finishedAt: number | null;
+  direction?: string;
+  modelRevision?: string;
 }
 
 export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = false): JobView {
@@ -87,6 +93,7 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = fals
     queuedAt: row.queued_at ?? row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
+    ...(row.media === "speech" ? { direction: row.speech_direction ?? "", modelRevision: row.speech_revision ?? "" } : {}),
     sharedStyle: row.shared_style,
     sourceReady,
   };
@@ -94,9 +101,9 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = fals
 
 export type QueueLookup = (promptId: string | null) => QueueInfo | null;
 
-export function listJobs(store: Store, filter: { state?: string | null; batch?: string | null }, queue: QueueLookup, ready: (row: JobRow) => boolean = () => false): JobView[] {
-  const where = ["b.purging = 0"];
-  const args: string[] = [];
+export function listJobs(store: Store, filter: { state?: string | null; batch?: string | null; media?: "model" | "speech" }, queue: QueueLookup, ready: (row: JobRow) => boolean = () => false): JobView[] {
+  const where = ["b.purging = 0", "j.media = ?"];
+  const args: string[] = [filter.media ?? "model"];
   if (filter.state) {
     where.push("j.state = ?");
     args.push(filter.state);
@@ -108,6 +115,10 @@ export function listJobs(store: Store, filter: { state?: string | null; batch?: 
   const sql = `SELECT j.*, b.delete_at AS batch_delete_at FROM jobs j JOIN batches b ON b.id = j.batch_id WHERE ${where.join(" AND ")}
     ORDER BY b.created_at DESC, b.id DESC, j.position ASC`;
   return (store.db.query(sql).all(...args) as JobRow[]).map((r) => jobView(r, r.state === "submitted" ? queue(r.prompt_id) : null, ready(r)));
+}
+
+export function unfinishedJobs(store: Store, media: "model" | "speech"): number {
+  return (store.db.query("SELECT COUNT(*) AS n FROM jobs WHERE media = ? AND state IN ('pending', 'submitted')").get(media) as { n: number }).n;
 }
 
 export function getJob(store: Store, id: string): JobRow | null {
@@ -130,9 +141,10 @@ export function retryJob(store: Store, config: Config, id: string, now: number =
     if (job.batch_delete_at != null) return { ok: false, status: 409, error: "Cancel scheduled batch deletion before retrying." };
     if (job.state !== "failed" && job.state !== "cancelled") return { ok: false, status: 409, error: "Only failed or cancelled jobs can be retried." };
     if (job.engine === "hunyuan") return { ok: false, status: 400, error: "Hunyuan3D is no longer available; use TRELLIS.2." };
-    const unfinished = (store.db.query("SELECT COUNT(*) AS n FROM jobs WHERE state IN ('pending', 'submitted')").get() as { n: number }).n;
-    if (unfinished + 1 > config.limits.unfinishedJobs) {
-      return { ok: false, status: 409, error: `There can be at most ${String(config.limits.unfinishedJobs)} unfinished jobs; wait for some to finish before retrying.` };
+    const media = job.media ?? "model";
+    const limit = media === "speech" ? SPEECH_QUEUE_LIMIT : config.limits.unfinishedJobs;
+    if (unfinishedJobs(store, media) >= limit) {
+      return { ok: false, status: 409, error: `There can be at most ${String(limit)} unfinished jobs; wait for some to finish before retrying.` };
     }
     store.db.run(
       `UPDATE jobs SET state = 'pending', prompt_id = NULL, posted_at = NULL, losses = 0, server_errors = 0, cancel_requested = 0,

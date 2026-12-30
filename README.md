@@ -87,6 +87,8 @@ leaves the deadline empty.
 
 ## Deploy
 
+The **Voice** screen accepts an English dialogue line and a description of its delivery. Choose one to four takes, then play or download the finished WAVs. Voice jobs share the ComfyUI queue. See [the voice runtime setup](scripts/speech/README.md) to enable the node.
+
 The app runs as a container under Docker Desktop on `win-main`, next to ComfyUI, and is reached through
 `tailscale serve` HTTPS. Releases come from CI: every push to `main` (or to a branch whose PR has the
 `release:preview` label) that passes the checks gets a version, a signed and attested image in

@@ -222,7 +222,7 @@ export function assetRoutes(config: Config, now: () => number = Date.now): Extra
         if (part === undefined && action !== "download") return delivery(req, store, id, action);
         if (action === "download" && req.method === "GET") {
           const row = readBatch(store, id);
-          if (!row || row.purging) return Response.json({ error: "No such batch." }, { status: 404 });
+          if (!row || row.media !== "model" || row.purging) return Response.json({ error: "No such batch." }, { status: 404 });
           const jobs = jobsInBatch(store, id);
           if (!settled(jobs)) return Response.json({ error: "Wait until the batch finishes before downloading." }, { status: 409 });
           const selected = select(store, config, jobs.filter((job) => job.state === "done").map((job) => job.id));
