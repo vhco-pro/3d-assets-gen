@@ -33,8 +33,8 @@ Batch submission and queue grouping are in `app/server/batches.ts` (`createBatch
 
 - Show completed, failed and cancelled counts in the Queue. A settled batch with at least one successful output can be saved. Any failed or cancelled jobs are listed so the user can retry them before saving.
 - **Save batch and verify** opens the browser's folder picker. In a new subfolder, the browser saves every successful model and source image from the batch. It closes each file, reopens it from disk, streams it through SHA-256 and automatically reports the resulting checksums. The server validates the authenticated receipt against its manifest for that exact batch revision. The browser performs the readback from the recipient’s filesystem. A stale revision, incomplete report, checksum mismatch, interrupted save or a cancelled picker leaves the batch unscheduled. Download links alone leave the batch unscheduled.
-- A browser that cannot write to and reread a user-selected folder offers **Download batch** with the existing ZIP format. Split exports at the existing ZIP limits and offer individual files when one asset exceeds the limit. Ordinary downloads do not claim verification.
-- Persist the verification time and deletion deadline in SQLite. An identical receipt replay returns the same deadline. Cancelling invalidates old receipts and allows a new verified save to schedule cleanup again. Require cancellation before retrying or manually deleting an item from a scheduled batch.
+- Offer a standard ZIP download alongside verified save. Browsers without folder access offer the ZIP download alone. Split exports at the existing ZIP limits and offer individual files when one asset exceeds the limit. Ordinary downloads do not claim verification.
+- Persist the verification time and deletion deadline in SQLite. An identical receipt replay within ten minutes returns the same deadline. A later replay leaves the deadline in place. Cancelling invalidates old receipts and allows a new verified save to schedule cleanup again. Require cancellation before retrying or manually deleting an item from a scheduled batch.
 - At startup and during the periodic sweep, claim due batches even when ComfyUI is offline. Close new downloads for a claimed batch and let ongoing streams finish. Remove batch-owned models, images, uploads and ComfyUI leftovers. Keep enough state to resume cleanup after an error, and retain the retired batch ID so replaying a submission cannot regenerate it.
 - Use seven days from verification by default. Allow an operator to override the period in server configuration for future verifications. Keep existing deadlines when configuration changes.
 
@@ -68,7 +68,7 @@ After the focused tests, run `bun run verify` and rebuild the release Docker ima
 - [ ] T2 `app/server/` - Implement batch manifests, ZIP fallback and SHA-256 receipt validation (AC-01, AC-02).
 - [ ] T3 `app/server/store.test.ts` and `app/server/tracker.test.ts` - Add failing cleanup, retry and restart cases (AC-03, AC-04).
 - [ ] T4 `app/server/` - Add persisted deadlines and restart-safe cleanup, then pass the server cases (AC-02, AC-03, AC-04).
-- [ ] T5 `app/e2e/queue.spec.ts` - Exercise verified save, corrupted readback and normal download (AC-01, AC-02).
+- [ ] T5 `app/e2e/batch-delivery.spec.ts` - Exercise verified save, corrupted readback and normal download (AC-01, AC-02).
 - [ ] T6 `app/web/` - Add the batch download and verified save actions and verify the journey in the built app (AC-01, AC-02, AC-04).
 
 ## Open Questions
