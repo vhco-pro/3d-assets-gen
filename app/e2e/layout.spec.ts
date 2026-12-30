@@ -221,6 +221,11 @@ test("desktop workspace links reach all sections without clearing the draft @fir
   await expect.poll(async () => (await rail.boundingBox())?.width ?? expandedWidth).toBeLessThan(expandedWidth);
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.getByLabel("Prompts").fill("A stone lantern");
+  const queueStatus = page.getByRole("link", { name: /jobs? in queue|no active jobs/i });
+  await expect(queueStatus).toBeVisible({ timeout: 5000 });
+  await queueStatus.press("Enter");
+  await expect(page.getByRole("heading", { name: "Queue", exact: true })).toBeFocused();
+
   for (const [name, id] of [["Queue", "queue-heading"], ["Library", "library-heading"], ["Create", "workspace-title"]]) {
     const link = nav.getByRole("link", { name, exact: true });
     await link.focus();

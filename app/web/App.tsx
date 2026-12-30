@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, ChevronDown, CircleAlert, ImagePlus, Images, ListOrdered, Sparkles } from "lucide-react";
+import { ArrowDown, Camera, ChevronDown, ImagePlus, Images, Sparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode, type SyntheticEvent } from "react";
 import { DEFAULT_QUALITY, DEFAULT_SHARED_STYLE, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIANTS, QUALITIES, qualityByName, remixQuality, type QualityName } from "../pipeline/presets.ts";
 import { ApiError, deleteJob, fetchHealth, fetchJobs, fetchSession, jobAction, signIn, submitImages, submitPrompts, type Job, type PresetsInput } from "./api.ts";
@@ -247,11 +247,13 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         settings={<div className="workspace-notifications" data-testid="notifications"><NotifySwitch n={notifications} /></div>}
       >
         <div className="workspace-heading">
-          <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>3D assets</h1>
-          <p>Generate 3D models from prompts or reference images.</p>
+          <div className="workspace-intro">
+            <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>3D assets</h1>
+            <p>Generate 3D models from prompts or reference images.</p>
+          </div>
+          {jobs.data && <QueueStatus jobs={list} />}
         </div>
         {banners}
-        {jobs.data && <WorkspaceTotals jobs={list} ready={done.length} />}
         <div className="layout">
           <Composer key={remix.seq} draft={remix.draft} dropZone />
           <div className="grid min-w-0 gap-5">
@@ -273,27 +275,15 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
   );
 }
 
-function WorkspaceTotals({ jobs, ready }: { jobs: Job[]; ready: number }): ReactNode {
+function QueueStatus({ jobs }: { jobs: Job[] }): ReactNode {
   const queued = jobs.filter((job) => job.state === "pending" || job.state === "submitted").length;
   const failed = jobs.filter((job) => job.state === "failed").length;
   return (
-    <dl className="workspace-totals" aria-label="Asset and job totals">
-      <div>
-        <ListOrdered size={16} aria-hidden="true" />
-        <dt>Jobs in queue</dt>
-        <dd>{queued}</dd>
-      </div>
-      <div className="workspace-total-primary">
-        <Images size={16} aria-hidden="true" />
-        <dt>Assets ready</dt>
-        <dd>{ready}</dd>
-      </div>
-      <div>
-        <CircleAlert size={16} aria-hidden="true" />
-        <dt>Failed jobs</dt>
-        <dd>{failed}</dd>
-      </div>
-    </dl>
+    <a className="workspace-queue-status" href="#queue-heading">
+      <span>{queued > 0 ? `${plural(queued, "job", "jobs")} in queue` : "No active jobs"}</span>
+      {failed > 0 && <><span aria-hidden="true">·</span><span>{`${String(failed)} failed`}</span></>}
+      <ArrowDown size={16} aria-hidden="true" />
+    </a>
   );
 }
 
