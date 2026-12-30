@@ -1,6 +1,4 @@
 # syntax=docker/dockerfile:1
-# Builder and runtime are both Debian 13, so the harvested libraries match the runtime's ABI. The runtime
-# is base-nossl: the executable links only glibc, and the cc base's OpenSSL carried an unfixed HIGH CVE.
 FROM oven/bun:1.5.0-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709 AS build
 WORKDIR /src
 COPY package.json bun.lock bunfig.toml ./
@@ -10,15 +8,12 @@ COPY app ./app
 ARG APP_VERSION=dev
 ARG APP_COMMIT=unknown
 RUN bun run build:web \
- && bun app/cli/build-exe.ts --version "$APP_VERSION" --commit "$APP_COMMIT" --out /out/asset-studio
-# Harvest the executable's shared libraries except the glibc core, which the distroless runtime provides.
-RUN mkdir -p /out/libs /out/data \
- && ldd /out/asset-studio | awk '/=> \// {print $3}' \
-    | grep -Ev '/(libc|libm|libdl|libpthread|librt|ld-linux[^/]*)\.so' \
-    | xargs -r -I{} cp --parents {} /out/libs/
+ && bun app/cli/build-exe.ts --version "$APP_VERSION" --commit "$APP_COMMIT" --out /out/asset-studio \
+ && mkdir -p /out/data
 
-FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
-COPY --from=build /out/libs/ /
+# The shell-free runtime supplies glibc and libstdc++ together. Debian 13's glibc
+# was still affected by CVE-2026-146838 when this digest was selected.
+FROM cgr.dev/chainguard/glibc-dynamic@sha256:0030f5220c09b0a47231272acc7ecf03420603cba76bc586228e2f15ea064551
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 COPY --from=build /out/asset-studio /usr/local/bin/asset-studio
 USER nonroot:nonroot
