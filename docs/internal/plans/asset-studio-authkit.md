@@ -49,7 +49,9 @@ scans, signs and attests the image for the Win-main deployment script.
 ## Acceptance Criteria
 
 - [ ] AC-01: Each permitted verified email can open the studio through WorkOS, and other identities cannot get a studio session.
-- [ ] AC-02: WorkOS mode rejects the legacy access token and old sessions, and token-only installations continue to work.
+- [x] AC-02: WorkOS mode rejects the legacy access token and old sessions, and token-only installations continue to work.
+      Evidence: `bun test app/server/workos.test.ts app/server/auth.test.ts app/server/config.test.ts app/server/arlink.test.ts`
+      at `fbff7ea` passed 16 tests, including rejection of a model signature made with the legacy token.
 - [ ] AC-03: Win-main runs the signed WorkOS-capable image and serves Asset Studio over Tailscale HTTPS only.
 
 ## Test Plan
@@ -62,8 +64,11 @@ scans, signs and attests the image for the Win-main deployment script.
 
 ## Tasks
 
-- [ ] T1 `app/server/workos.test.ts` - exercise the allowlist, rejected identities and legacy credential behavior (AC-01, AC-02)
-- [ ] T2 `app/server/workos.ts` - implement the AuthKit flow and connect it to the app session and sign-in screen (AC-01, AC-02)
+- [x] T1 `app/server/workos.test.ts` - exercise the allowlist, rejected identities and legacy credential behavior (AC-01, AC-02)
+      Evidence: The HTTP test first failed because the server did not advertise WorkOS mode. It passed at `fbff7ea`.
+- [x] T2 `app/server/workos.ts` - implement the AuthKit flow and connect it to the app session and sign-in screen (AC-01, AC-02)
+      Evidence: Chromium and Firefox completed the local cross-site callback and returned to the library with a valid
+      session at `6c65b13`. Both showed the error state for an unapproved fixture account. The provider was simulated.
 - [ ] T3 `scripts/deploy/compose.yaml` - load Win-main's private WorkOS settings and verify the signed image and tailnet route (AC-03)
 
 ## Open Questions
