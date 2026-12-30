@@ -218,7 +218,12 @@ export class FakeComfy {
         if (node.class_type === SPEECH_NODE) {
           const subfolder = `asset-studio/${String(node.inputs.job_id)}`;
           const filename = `${String(node.inputs.attempt_id)}.wav`;
-          const requestFile = join(this.opts.inputDir, "asset-studio", `${String(node.inputs.job_id)}.json`);
+          const extension = this.speechProtocol === 2 && node.inputs.protocol === 2 ? "voice2" : "json";
+          const requestFile = join(this.opts.inputDir, "asset-studio", `${String(node.inputs.job_id)}.${extension}`);
+          if (!existsSync(requestFile)) {
+            error = "The speech worker could not load its request.";
+            break;
+          }
           const request = JSON.parse(readFileSync(requestFile, "utf8")) as {
             protocol?: number; design?: { sample_rate?: number }; direction?: string;
           };

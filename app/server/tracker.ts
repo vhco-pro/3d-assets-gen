@@ -343,7 +343,8 @@ export class Tracker implements TrackerView {
 
   private graphFor(job: JobRow): Record<string, unknown> {
     if (job.media === "speech") {
-      return { "1": { class_type: SPEECH_NODE, inputs: { job_id: job.id, attempt_id: job.prompt_id } } };
+      const protocol = job.speech_design ? { protocol: STRUCTURED_SPEECH_PROTOCOL } : {};
+      return { "1": { class_type: SPEECH_NODE, inputs: { job_id: job.id, attempt_id: job.prompt_id, ...protocol } } };
     }
     const common = { seed: job.seed, faces: job.faces, tex: job.tex ?? 2048 };
     const input: JobGraphInput = job.kind === "prompt"
@@ -353,12 +354,12 @@ export class Tracker implements TrackerView {
   }
 
   private prepareSpeech(job: JobRow): void {
-    const file = join(this.config.comfyInputDir, `${job.id}.json`);
-    if (existsSync(file)) return;
+    const design = speechDesign(job);
+    // Keep the structured envelope separate so a rolled-back app cannot reuse it as a legacy request.
+    const file = join(this.config.comfyInputDir, `${job.id}.${design ? "voice2" : "json"}`);
     const stage = `${file}.tmp`;
     try {
       mkdirSync(this.config.comfyInputDir, { recursive: true });
-      const design = speechDesign(job);
       const envelope = design ? { protocol: STRUCTURED_SPEECH_PROTOCOL, design } : { direction: job.speech_direction };
       writeFileSync(stage, JSON.stringify({
         ...envelope, text: job.prompt, seed: job.seed, revision: job.speech_revision ?? SPEECH_REVISION,

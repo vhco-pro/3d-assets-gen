@@ -71,18 +71,23 @@ class AssetStudioVoiceDesign:
         return {"required": {
             "job_id": ("STRING", {"default": ""}),
             "attempt_id": ("STRING", {"default": ""}),
+        }, "optional": {
+            "protocol": ("INT", {"default": 1, "min": 1, "max": STRUCTURED_PROTOCOL}),
         }}
 
     @classmethod
     def IS_CHANGED(cls, **_inputs):
         return float("nan")
 
-    def synthesize(self, job_id, attempt_id):
+    def synthesize(self, job_id, attempt_id, protocol=1):
         if not JOB_ID.fullmatch(job_id) or not JOB_ID.fullmatch(attempt_id):
             raise ValueError("Invalid voice job identifier.")
         if not runtime_ready():
             raise RuntimeError("The Asset Studio speech runtime is unavailable.")
-        request = Path(folder_paths.get_input_directory()) / "asset-studio" / f"{job_id}.json"
+        if protocol not in (1, STRUCTURED_PROTOCOL):
+            raise ValueError("Unsupported voice request protocol.")
+        suffix = "voice2" if protocol == STRUCTURED_PROTOCOL else "json"
+        request = Path(folder_paths.get_input_directory()) / "asset-studio" / f"{job_id}.{suffix}"
         subfolder = f"asset-studio/{job_id}"
         output = Path(folder_paths.get_output_directory()) / subfolder / f"{attempt_id}.wav"
         output.parent.mkdir(parents=True, exist_ok=True)
