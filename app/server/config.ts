@@ -7,6 +7,8 @@ export interface Limits {
   batchImageBytes: number;
   unfinishedJobs: number;
 }
+export const DEFAULT_RETENTION_DAYS = 7;
+
 export interface Config {
   listen: string;
   comfyuiUrl: string;
@@ -14,13 +16,14 @@ export interface Config {
   comfyInputDir: string;
   comfyOutputDir: string;
   token: string;
+  retentionDays: number;
   limits: Limits;
 }
 
 export class ConfigError extends Error {}
 
 const TOKEN = /^[A-Za-z0-9_-]{43,}$/;
-const TOP = new Set(["listen", "comfyui_url", "data_dir", "comfy_input_dir", "comfy_output_dir", "token", "limits"]);
+const TOP = new Set(["listen", "comfyui_url", "data_dir", "comfy_input_dir", "comfy_output_dir", "token", "limits", "retention_days"]);
 const LIMITS = new Set(["batch_jobs", "batch_image_bytes", "unfinished_jobs"]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -57,7 +60,12 @@ export function parseConfig(text: string): Config {
   if (typeof token !== "string" || !TOKEN.test(token)) {
     throw new ConfigError("token must be at least 43 base64url characters (32 random bytes, no padding)");
   }
+  const retentionDays = raw.retention_days ?? DEFAULT_RETENTION_DAYS;
+  if (typeof retentionDays !== "number" || !Number.isSafeInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
+    throw new ConfigError("retention_days must be a whole number between 1 and 3650");
+  }
   return {
+    retentionDays,
     listen: str(raw, "listen", "0.0.0.0:8790"),
     comfyuiUrl: str(raw, "comfyui_url", "http://host.docker.internal:8188"),
     dataDir: str(raw, "data_dir", "/data"),

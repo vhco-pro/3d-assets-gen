@@ -10,6 +10,7 @@ export type JobState = "pending" | "submitted" | "done" | "failed" | "cancelled"
 export interface Job {
   id: string;
   batchId: string;
+  batchDeleteAt?: string | null;
   position: number;
   kind: "prompt" | "image";
   prompt: string | null;
@@ -151,4 +152,49 @@ export async function fetchArLink(id: string, signal?: AbortSignal): Promise<str
   const body: unknown = await (await call(`/api/assets/${id}/ar-link`, {}, signal)).json();
   if (!isRecord(body) || typeof body.url !== "string") throw new ApiError(0, "Unexpected AR link answer.");
   return body.url;
+}
+
+export interface BatchFile {
+  name: string;
+  url: string;
+}
+
+function parseBatchFiles(value: unknown): BatchFile[] {
+  if (!Array.isArray(value)) throw new ApiError(0, "Unexpected batch file list.");
+  return (value as unknown[]).map((file) => {
+    if (!isRecord(file) || typeof file.name !== "string" || typeof file.url !== "string") {
+      throw new ApiError(0, "Unexpected batch file.");
+    }
+    return { name: file.name, url: file.url };
+  });
+}
+
+export async function batchDownloadParts(id: string): Promise<BatchFile[]> {
+  const body: unknown = await (await call(`/api/batches/${id}/download`)).json();
+  return parseBatchFiles(isRecord(body) ? body.parts : null);
+}
+
+export async function startVerifiedTransfer(id: string): Promise<{ id: string; files: BatchFile[] }> {
+  const body: unknown = await (await call(`/api/batches/${id}/transfer`, { method: "POST" })).json();
+  if (!isRecord(body) || typeof body.id !== "string") throw new ApiError(0, "Unexpected batch verification session.");
+  return { id: body.id, files: parseBatchFiles(body.files) };
+}
+
+export async function fetchBatchFile(url: string): Promise<ReadableStream<Uint8Array>> {
+  const result = await call(url, { cache: "no-store" });
+  if (!result.body) throw new ApiError(0, "A batch file could not be downloaded.");
+  return result.body;
+}
+
+export async function submitBatchChecksums(id: string, transferId: string, files: { name: string; sha256: string }[]): Promise<void> {
+  const res = await call(`/api/batches/${id}/receipt`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: transferId, files }),
+  });
+  await res.json();
+}
+
+export async function cancelBatchDeletion(id: string): Promise<void> {
+  await call(`/api/batches/${id}/receipt`, { method: "DELETE" });
 }

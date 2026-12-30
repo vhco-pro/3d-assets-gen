@@ -27,6 +27,7 @@ test("defaults fill everything but the token", () => {
     comfyInputDir: "/comfy/input",
     comfyOutputDir: "/comfy/output",
     token: TOKEN,
+    retentionDays: 7,
     limits: { batchJobs: 25, batchImageBytes: 200 * 1024 * 1024, unfinishedJobs: 100 },
   });
 });
@@ -35,8 +36,9 @@ test("every key can be set", () => {
   const c = loadConfig(write([
     "listen: 127.0.0.1:9000", "comfyui_url: http://127.0.0.1:8189", "data_dir: /tmp/d",
     "comfy_input_dir: /tmp/i", "comfy_output_dir: /tmp/o", `token: ${TOKEN}`,
-    "limits:", "  batch_jobs: 5", "  batch_image_bytes: 1000", "  unfinished_jobs: 7", "",
+    "retention_days: 14", "limits:", "  batch_jobs: 5", "  batch_image_bytes: 1000", "  unfinished_jobs: 7", "",
   ].join("\n")));
+  expect(c.retentionDays).toBe(14);
   expect(c.listen).toBe("127.0.0.1:9000");
   expect(c.limits).toEqual({ batchJobs: 5, batchImageBytes: 1000, unfinishedJobs: 7 });
 });

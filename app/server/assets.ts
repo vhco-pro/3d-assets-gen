@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { completeAsset, removeComfyFiles, assetDir } from "./files.ts";
 import { getJob, type JobRow } from "./jobs.ts";
+import { downloadStream } from "./retention.ts";
 import type { Store } from "./store.ts";
 
 export function slugFor(text: string): string {
@@ -22,20 +23,21 @@ export function downloadAsset(store: Store, config: Config, id: string, what: st
   const job = getJob(store, id);
   const files = job?.state === "done" ? completeAsset(config, id) : null;
   if (!job || !files) return Response.json({ error: "No such asset." }, { status: 404 });
-  if (what === "model.glb") {
-    return new Response(Bun.file(files.glb), {
-      headers: { "content-type": "model/gltf-binary", "content-disposition": `attachment; filename="${baseName(job)}.glb"` },
-    });
-  }
-  const path = what === "thumb" ? files.thumb : files.source;
+  const path = what === "model.glb" ? files.glb : what === "thumb" ? files.thumb : files.source;
   const ext = path.slice(path.lastIndexOf(".") + 1);
-  return new Response(Bun.file(path), { headers: { "content-type": CONTENT[ext] ?? "application/octet-stream", "cache-control": "private, max-age=3600" } });
+  const headers = what === "model.glb"
+    ? new Headers({ "content-type": "model/gltf-binary", "content-disposition": `attachment; filename="${baseName(job)}.glb"` })
+    : new Headers({ "content-type": CONTENT[ext] ?? "application/octet-stream", "cache-control": "private, max-age=3600" });
+  const file = Bun.file(path);
+  headers.set("content-length", String(file.size));
+  return new Response(downloadStream(store, [job.batch_id], file.stream()), { headers });
 }
 
 /** Deletes a finished, failed or cancelled job; its files go after the row, and anything left is swept later. */
 export function deleteJob(store: Store, config: Config, id: string): Response {
   const job = getJob(store, id);
   if (!job) return Response.json({ error: "No such job." }, { status: 404 });
+  if (job.batch_delete_at != null) return Response.json({ error: "Cancel scheduled batch deletion before deleting a job." }, { status: 409 });
   const lastOfBatch = store.db.transaction((): boolean | null => {
     const res = store.db.run("DELETE FROM jobs WHERE id = ? AND state IN ('done', 'failed', 'cancelled')", [id]);
     if (res.changes !== 1) return null;

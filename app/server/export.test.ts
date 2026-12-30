@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { solidPng, texturedGlb } from "../fake-comfy/assets.ts";
-import { assetRoutes, slugFor } from "./export.ts";
+import { downloadAsset } from "./assets.ts";
+import { signedModelPath } from "./arlink.ts";
+import { assetRoutes, MAX_EXPORT_BYTES, slugFor } from "./export.ts";
 import { createServer, type RunningServer } from "./http.ts";
+import { sweepExpiredBatches } from "./retention.ts";
+import { openStore } from "./store.ts";
 import { authHeaders, testDirs, type TestDirs } from "./testkit.ts";
 
 let dirs: TestDirs;
@@ -194,4 +198,141 @@ describe("zip export", () => {
     expect((await startExport([a?.id ?? "", crypto.randomUUID()])).status).toBe(400);
     expect((await startExport([])).status).toBe(400);
   });
+});
+
+describe("verified batch delivery", () => {
+  function post(path: string, body: unknown): Promise<Response> {
+    return fetch(srv.url + path, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(body),
+    });
+  }
+
+  test("only complete matching checksums schedule seven days, and cancelling rejects a replay", async () => {
+    const [a, b] = doneJobs([{ prompt: "Batch crate" }, { prompt: "Batch lantern" }]);
+    const path = `/api/batches/${a?.batch ?? ""}`;
+    srv.store.db.run("UPDATE jobs SET state = 'failed' WHERE id = ?", [b?.id ?? ""]);
+    const plan = await get(`${path}/download`);
+    expect(plan.status).toBe(200);
+    const { parts } = (await plan.json()) as { parts: { url: string }[] };
+    const zip = await get(parts[0]?.url ?? "");
+    expect(zip.status).toBe(200);
+    expect([...unzip(new Uint8Array(await zip.arrayBuffer())).keys()]).toEqual([
+      `batch-crate-${a?.id.slice(0, 8) ?? ""}.glb`, `batch-crate-${a?.id.slice(0, 8) ?? ""}.png`, "manifest.json",
+    ]);
+    const deadlineValue = async (): Promise<unknown> => {
+      const body = (await (await get(`/api/jobs/${a?.id ?? ""}`)).json()) as { job: { batchDeleteAt: unknown } };
+      return body.job.batchDeleteAt;
+    };
+    expect(await deadlineValue()).toBeNull();
+
+    expect((await fetch(srv.url + `${path}/transfer`, { method: "POST" })).status).toBe(401);
+    const setup = await post(`${path}/transfer`, {});
+    expect(setup.status).toBe(200);
+    const transfer = (await setup.json()) as { id: string; files: { name: string; url: string }[] };
+    expect(transfer.files).toHaveLength(2);
+    const files = await Promise.all(transfer.files.map(async ({ name, url }) => {
+      const bytes = await (await get(url)).arrayBuffer();
+      return { name, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") };
+    }));
+    expect((await post(`${path}/receipt`, { id: transfer.id, files: [] })).status).toBe(409);
+    expect((await post(`${path}/receipt`, { id: transfer.id, files: files.map((f) => ({ ...f, sha256: "f".repeat(64) })) })).status).toBe(409);
+    expect(await deadlineValue()).toBeNull();
+
+    const confirmation = { id: transfer.id, files };
+    const deadline = new Date(clock.t + 7 * 86_400_000).toISOString();
+    const res = await post(`${path}/receipt`, confirmation);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ deleteAt: deadline });
+    clock.t += 60_000;
+    expect(await (await post(`${path}/receipt`, confirmation)).json()).toMatchObject({ deleteAt: deadline });
+    expect((await post(`/api/jobs/${b?.id ?? ""}/retry`, {})).status).toBe(409);
+    expect((await fetch(srv.url + `${path}/receipt`, { method: "DELETE", headers: authHeaders() })).status).toBe(204);
+    expect((await post(`${path}/receipt`, confirmation)).status).toBe(409);
+    expect(await deadlineValue()).toBeNull();
+    expect((await post(`/api/jobs/${b?.id ?? ""}/retry`, {})).status).toBe(202);
+  });
+
+  test("a retry or result change invalidates a transfer even when its old checksums match", async () => {
+    const [a, b] = doneJobs([{ prompt: "Batch crate" }, { prompt: "Batch lantern" }]);
+    const path = `/api/batches/${a?.batch ?? ""}`;
+    srv.store.db.run("UPDATE jobs SET state = 'failed' WHERE id = ?", [b?.id ?? ""]);
+    const setup = await post(`${path}/transfer`, {});
+    const transfer = (await setup.json()) as { id: string; files: { name: string; url: string }[] };
+    const files = await Promise.all(transfer.files.map(async ({ name, url }) => ({
+      name, sha256: new Bun.CryptoHasher("sha256").update(await (await get(url)).arrayBuffer()).digest("hex"),
+    })));
+    srv.store.db.run("UPDATE jobs SET state = 'done', attempts = 2 WHERE id = ?", [b?.id ?? ""]);
+    expect((await post(`${path}/receipt`, { id: transfer.id, files })).status).toBe(409);
+  });
+
+  test("plain batch downloads split at the ZIP limit and offer both files for oversized assets", async () => {
+    const [a, b, c] = doneJobs([{ prompt: "Large" }, { prompt: "Also large" }, { prompt: "Oversized" }]);
+    for (const [job, size] of [[a, MAX_EXPORT_BYTES / 2], [b, MAX_EXPORT_BYTES / 2], [c, MAX_EXPORT_BYTES]] as const) {
+      truncateSync(join(dirs.config.dataDir, "assets", job?.id ?? "", "model.glb"), size);
+    }
+    const plan = await get(`/api/batches/${a?.batch ?? ""}/download`);
+    const { parts } = (await plan.json()) as { parts: { name: string; url: string }[] };
+    expect(parts.map((part) => part.name.split(".").at(-1))).toEqual(["zip", "zip", "glb", "png"]);
+  });
+
+  test("cleanup waits for open downloads, blocks new ZIP and signed GLB requests, and retires the batch", async () => {
+    const [a] = doneJobs([{ upload: "crate.png" }]);
+    const [other] = doneJobs([{ prompt: "Keep me" }]);
+    const batch = a?.batch ?? "";
+    const path = `/api/batches/${batch}`;
+    const asset = a?.id ?? "";
+    const uploadDir = join(dirs.config.dataDir, "uploads", batch);
+    const routes = assetRoutes(dirs.config, () => clock.t);
+    const plan = await get(`${path}/download`);
+    const { parts } = (await plan.json()) as { parts: { url: string }[] };
+    const partPath = parts[0]?.url ?? "";
+    const partUrl = new URL(srv.url + partPath);
+    const zip = await routes.api?.(new Request(partUrl.href), partUrl, srv.store);
+    const glb = downloadAsset(srv.store, dirs.config, asset, "model.glb");
+    const expires = clock.t + 1000;
+    srv.store.db.run("UPDATE batches SET delete_at = ? WHERE id = ?", [expires, batch]);
+    sweepExpiredBatches(srv.store, dirs.config, expires - 1);
+    expect(existsSync(uploadDir)).toBe(true);
+    clock.t = expires;
+    sweepExpiredBatches(srv.store, dirs.config, clock.t);
+    expect((await get(partPath)).status).toBe(404);
+    expect((await get(signedModelPath(dirs.config.token, asset, clock.t), {})).status).toBe(404);
+    expect(unzip(new Uint8Array(await zip?.arrayBuffer() ?? new ArrayBuffer(0))).size).toBe(3);
+    expect(new TextDecoder().decode((await glb.arrayBuffer()).slice(0, 4))).toBe("glTF");
+    sweepExpiredBatches(srv.store, dirs.config, clock.t);
+    expect(existsSync(uploadDir)).toBe(false);
+    expect((await get(`/api/assets/${other?.id ?? ""}/model.glb`)).status).toBe(200);
+    const replay = await fetch(srv.url + "/api/batches", {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", "x-batch-id": batch }),
+      body: JSON.stringify({ kind: "prompt", prompts: ["old batch"] }),
+    });
+    expect(replay.status).toBe(409);
+  });
+
+  test("partial filesystem failure retains the cleanup claim and a reopened store finishes it", () => {
+    const [a] = doneJobs([{ upload: "crate.png" }]);
+    const id = a?.id ?? "";
+    const batch = a?.batch ?? "";
+    const blocked = dirs.config.comfyOutputDir;
+    rmSync(blocked, { recursive: true });
+    writeFileSync(blocked, "a file blocks the output directory");
+    srv.store.db.run("UPDATE batches SET delete_at = ? WHERE id = ?", [clock.t, batch]);
+    sweepExpiredBatches(srv.store, dirs.config, clock.t);
+    expect(srv.store.db.query("SELECT purging FROM batches WHERE id = ?").get(batch)).toEqual({ purging: 1 });
+    rmSync(blocked);
+    mkdirSync(join(blocked, id), { recursive: true });
+    const reopened = openStore(dirs.config.dataDir);
+    try {
+      sweepExpiredBatches(reopened, dirs.config, clock.t);
+      expect(reopened.db.query("SELECT id FROM jobs WHERE id = ?").get(id)).toBeNull();
+      expect(reopened.db.query("SELECT id FROM retired_batches WHERE id = ?").get(batch)).toEqual({ id: batch });
+      expect(existsSync(join(blocked, id))).toBe(false);
+    } finally {
+      reopened.close();
+    }
+  });
+
 });
