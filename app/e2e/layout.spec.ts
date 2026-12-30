@@ -62,8 +62,8 @@ async function checkLayout(page: Page, opts: { hitArea?: boolean } = {}): Promis
 
 /**
  * Design > Page contrast rules: text at least 4.5:1 (3:1 when large), control borders at least 3:1, measured
- * against the composited background (each ancestor's background with alpha above zero, blended down to the
- * page gradient) at both the darkest and the lightest gradient stop. Disabled controls are exempt.
+ * against the resolved solid fills composited over the canvas. Check the workspace washes separately.
+ * Disabled controls are exempt.
  */
 async function checkContrast(page: Page): Promise<void> {
   const problems = await page.evaluate(() => {
@@ -213,6 +213,13 @@ test("desktop workspace links reach all sections without clearing the draft @fir
 
   const nav = page.getByRole("navigation", { name: "Workspace sections" });
   await expect(nav).toBeVisible({ timeout: 5000 });
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  await expect(collapse).toBeVisible({ timeout: 5000 });
+  const rail = page.locator("#workspace-rail");
+  const expandedWidth = (await rail.boundingBox())?.width ?? 0;
+  await collapse.click();
+  await expect.poll(async () => (await rail.boundingBox())?.width ?? expandedWidth).toBeLessThan(expandedWidth);
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.getByLabel("Prompts").fill("A stone lantern");
   for (const [name, id] of [["Queue", "queue-heading"], ["Library", "library-heading"], ["Create", "workspace-title"]]) {
     const link = nav.getByRole("link", { name, exact: true });
@@ -220,6 +227,7 @@ test("desktop workspace links reach all sections without clearing the draft @fir
     await page.keyboard.press("Enter");
     await expect(page.locator(`#${id}`)).toBeFocused();
     await expect(page.locator(`#${id}`)).toBeInViewport();
+    await expect(link).toHaveAttribute("aria-current", "location");
   }
   await expect(page.getByLabel("Prompts")).toHaveValue("A stone lantern");
 });

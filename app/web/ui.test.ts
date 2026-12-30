@@ -18,8 +18,8 @@ test("Vite builds Tailwind CSS v4 through @tailwindcss/vite", () => {
 });
 
 test("shadcn uses the Studio canvas, panel and accent tokens", () => {
-  expect(css).toContain("--background: #090b0d;");
-  expect(css).toContain("--card: #101316;");
+  expect(css).toContain("--background: #101216;");
+  expect(css).toContain("--card: #171a20;");
   expect(css).toContain("--primary: #78abff;");
   expect(css).toContain("--ring: var(--primary);");
 });

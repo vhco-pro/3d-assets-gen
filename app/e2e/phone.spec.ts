@@ -15,7 +15,7 @@ test.describe("installable", () => {
     expect(manifestRes.status()).toBe(200);
     expect(manifestRes.headers()["content-type"]).toBe("application/manifest+json");
     const manifest = (await manifestRes.json()) as { name: string; short_name: string; start_url: string; scope: string; display: string; background_color: string; theme_color: string; icons: { src: string; sizes: string; type: string; purpose?: string }[] };
-    expect(manifest).toMatchObject({ name: "Asset Studio", short_name: "Asset Studio", start_url: "/", scope: "/", display: "standalone", background_color: "#090b0d", theme_color: "#090b0d" });
+    expect(manifest).toMatchObject({ name: "Asset Studio", short_name: "Asset Studio", start_url: "/", scope: "/", display: "standalone", background_color: "#101216", theme_color: "#101216" });
     expect(manifest.icons.map((i) => `${i.sizes} ${i.purpose ?? "any"}`).sort()).toEqual(["192x192 any", "512x512 any", "512x512 maskable"]);
     for (const icon of [...manifest.icons.map((i) => i.src), "/apple-touch-icon.png"]) {
       const res = await request.get(new URL(icon, url).toString());

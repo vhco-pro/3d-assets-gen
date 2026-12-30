@@ -1,6 +1,6 @@
 // Desktop section links and the phone shell share the same workspace labels and icons.
-import { ArrowLeft, Box, Images, ListOrdered, SquarePen } from "lucide-react";
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { ArrowLeft, Box, Images, ListOrdered, PanelLeft, SquarePen } from "lucide-react";
+import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import type { Job } from "./api.ts";
 import { ErrorText, label, plural, qualityText, useSelection } from "./common.tsx";
 import { Button } from "./components/ui/button.tsx";
@@ -21,23 +21,53 @@ export function Brand(): ReactNode {
   );
 }
 
-export function WorkspaceRail({ status }: { status: ReactNode }): ReactNode {
+function subscribeToSection(change: () => void): () => void {
+  window.addEventListener("hashchange", change);
+  return () => { window.removeEventListener("hashchange", change); };
+}
+
+function currentSection(): Tab {
+  return TABS.find((tab) => window.location.hash === `#${SECTION_IDS[tab]}`) ?? "create";
+}
+
+export function DesktopShell({ status, settings, children }: { status: ReactNode; settings: ReactNode; children: ReactNode }): ReactNode {
+  const section = useSyncExternalStore(subscribeToSection, currentSection);
+  const [collapsed, setCollapsed] = useState(false);
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
-    <aside className="workspace-rail">
-      <Brand />
-      <nav aria-label="Workspace sections" className="workspace-nav">
-        {TABS.map((tab) => {
-          const Icon = ICONS[tab];
-          return (
-            <a key={tab} href={`#${SECTION_IDS[tab]}`}>
-              <Icon size={17} aria-hidden="true" />
-              <span>{TITLES[tab]}</span>
-            </a>
-          );
-        })}
-      </nav>
-      {status && <footer className="workspace-status">{status}</footer>}
-    </aside>
+    <div className="workspace" data-rail={collapsed ? "collapsed" : "expanded"}>
+      <a className="skip" href="#workspace-title">Skip to workspace</a>
+      <aside className="workspace-rail" id="workspace-rail">
+        <Brand />
+        <nav aria-label="Workspace sections" className="workspace-nav">
+          <p>Workspace</p>
+          {TABS.map((tab) => {
+            const Icon = ICONS[tab];
+            return (
+              <a key={tab} href={`#${SECTION_IDS[tab]}`} aria-current={section === tab ? "location" : undefined} aria-label={TITLES[tab]} title={collapsed ? TITLES[tab] : undefined}>
+                <Icon size={17} aria-hidden="true" />
+                <span>{TITLES[tab]}</span>
+              </a>
+            );
+          })}
+        </nav>
+        {status && <footer className="workspace-status">{status}</footer>}
+      </aside>
+      <div className="workspace-body">
+        <header className="workspace-bar">
+          <div className="workspace-breadcrumb">
+            <Button type="button" variant="ghost" size="icon-lg" aria-controls="workspace-rail" aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel} onClick={() => { setCollapsed((value) => !value); }}>
+              <PanelLeft aria-hidden="true" />
+            </Button>
+            <span>Asset Studio</span>
+            <span aria-hidden="true">/</span>
+            <strong>{TITLES[section]}</strong>
+          </div>
+          {settings}
+        </header>
+        <main className="workspace-main">{children}</main>
+      </div>
+    </div>
   );
 }
 
@@ -64,7 +94,7 @@ function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void })
   );
 }
 
-/** The shell around one screen. `onAssetBack` set means the Asset page is open and the top bar shows ‹ Library. */
+/** The shell around one screen. `onAssetBack` set means the Asset page is open and the top bar has a Library back button. */
 export function PhoneShell({ tab, onTab, onAssetBack, banners, children }: { tab: Tab; onTab: (tab: Tab) => void; onAssetBack: (() => void) | null; banners: ReactNode; children: ReactNode }): ReactNode {
   return (
     <div className="phone">

@@ -37,9 +37,9 @@ test.afterAll(async () => {
 test("Studio palette uses a charcoal canvas and a blue Generate action", async ({ page }) => {
   await signIn(page, stack.url, stack.token);
   const canvas = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(canvas).toBe("rgb(9, 11, 13)");
+  expect(canvas).toBe("rgb(16, 18, 22)");
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#090b0d");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#101216");
   await page.getByLabel("Prompts").fill("style check crate");
   const generate = page.getByRole("button", { name: /^Generate/ });
   await expect.poll(async () => (await colours(generate)).bg).toBe("rgb(120, 171, 255)");
@@ -138,7 +138,7 @@ test("long prompts clip to two lines with the full text in the title, the dialog
 
 test("the preview is a modal dialog that Escape closes, returning focus to its Preview button @firefox", async ({ page }) => {
   await signIn(page, stack.url, stack.token);
-  const opener = page.getByTestId("asset").first().getByRole("button", { name: /^Preview/ });
+  const opener = page.getByRole("button", { name: "Preview a wooden treasure chest", exact: true });
   await opener.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();

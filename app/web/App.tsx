@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, ChevronDown, ImagePlus, Images, Sparkles } from "lucide-react";
+import { Camera, ChevronDown, CircleAlert, ImagePlus, Images, ListOrdered, Sparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode, type SyntheticEvent } from "react";
 import { DEFAULT_QUALITY, DEFAULT_SHARED_STYLE, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIANTS, QUALITIES, qualityByName, remixQuality, type QualityName } from "../pipeline/presets.ts";
 import { ApiError, deleteJob, fetchHealth, fetchJobs, fetchSession, jobAction, signIn, submitImages, submitPrompts, type Job, type PresetsInput } from "./api.ts";
@@ -18,7 +18,7 @@ import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group.tsx";
 import { NotifySwitch, useNotifications } from "./notify.tsx";
 import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUERY, type Route, type Tab } from "./nav.ts";
 import { estimates, formatDuration } from "./queue.ts";
-import { Brand, PhoneLibrary, PhoneShell, WorkspaceRail } from "./Shell.tsx";
+import { Brand, DesktopShell, PhoneLibrary, PhoneShell } from "./Shell.tsx";
 import { Viewer } from "./Viewer.tsx";
 
 export { label, stateTerm } from "./common.tsx";
@@ -236,34 +236,30 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
 
   const dialog = preview ?? (assetJob ? { job: assetJob, opener: null } : null);
   return (
-    <div className="workspace">
-      <a className="skip" href="#workspace-title">Skip to workspace</a>
-      <WorkspaceRail status={comfy === "reachable" && (
-        <p className="flex items-center gap-2">
-          <span className="connection-dot" aria-hidden="true" />
-          <span>{`ComfyUI ${health.data?.comfyuiVersion ?? ""} ready`}</span>
-        </p>
-      )} />
-      <div className="workspace-body">
-        <header className="workspace-bar">
-          <span>Workspace</span>
-          <div className="workspace-notifications" data-testid="notifications"><NotifySwitch n={notifications} /></div>
-        </header>
-        <main className="workspace-main">
-          <div className="workspace-heading">
-            <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>3D assets</h1>
-            <p>Generate 3D models from prompts or reference images.</p>
+    <>
+      <DesktopShell
+        status={comfy === "reachable" && (
+          <p className="flex items-center gap-2">
+            <span className="connection-dot" aria-hidden="true" />
+            <span>{`ComfyUI ${health.data?.comfyuiVersion ?? ""} ready`}</span>
+          </p>
+        )}
+        settings={<div className="workspace-notifications" data-testid="notifications"><NotifySwitch n={notifications} /></div>}
+      >
+        <div className="workspace-heading">
+          <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>3D assets</h1>
+          <p>Generate 3D models from prompts or reference images.</p>
+        </div>
+        {banners}
+        {jobs.data && <WorkspaceTotals jobs={list} ready={done.length} />}
+        <div className="layout">
+          <Composer key={remix.seq} draft={remix.draft} dropZone />
+          <div className="grid min-w-0 gap-5">
+            <Library jobs={done} onPreview={(job, opener) => { setPreview({ job, opener }); }} />
+            <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
           </div>
-          {banners}
-          <div className="layout">
-            <Composer key={remix.seq} draft={remix.draft} dropZone />
-            <div className="grid min-w-0 gap-5">
-              <Library jobs={done} onPreview={(job, opener) => { setPreview({ job, opener }); }} />
-              <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
-            </div>
-          </div>
-        </main>
-      </div>
+        </div>
+      </DesktopShell>
       {dialog && (
         <Viewer
           job={dialog.job}
@@ -273,7 +269,31 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
           onRemix={() => { startRemix(dialog.job); if (preview) setPreview(null); else closeLinkedAsset(); }}
         />
       )}
-    </div>
+    </>
+  );
+}
+
+function WorkspaceTotals({ jobs, ready }: { jobs: Job[]; ready: number }): ReactNode {
+  const queued = jobs.filter((job) => job.state === "pending" || job.state === "submitted").length;
+  const failed = jobs.filter((job) => job.state === "failed").length;
+  return (
+    <dl className="workspace-totals" aria-label="Asset and job totals">
+      <div>
+        <ListOrdered size={16} aria-hidden="true" />
+        <dt>Jobs in queue</dt>
+        <dd>{queued}</dd>
+      </div>
+      <div className="workspace-total-primary">
+        <Images size={16} aria-hidden="true" />
+        <dt>Assets ready</dt>
+        <dd>{ready}</dd>
+      </div>
+      <div>
+        <CircleAlert size={16} aria-hidden="true" />
+        <dt>Failed jobs</dt>
+        <dd>{failed}</dd>
+      </div>
+    </dl>
   );
 }
 
