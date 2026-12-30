@@ -75,9 +75,10 @@ export async function fetchJobs(signal?: AbortSignal): Promise<Job[]> {
   return body.jobs.map(parseJob);
 }
 
-export async function fetchSession(signal?: AbortSignal): Promise<boolean> {
+export async function fetchSession(signal?: AbortSignal): Promise<{ signedIn: boolean; workos: boolean }> {
   const body: unknown = await (await call("/api/session", {}, signal)).json();
-  return isRecord(body) && body.signedIn === true;
+  if (!isRecord(body) || typeof body.signedIn !== "boolean") throw new ApiError(0, "Unexpected session data.");
+  return { signedIn: body.signedIn, workos: body.method === "workos" };
 }
 
 export async function signIn(token: string): Promise<void> {

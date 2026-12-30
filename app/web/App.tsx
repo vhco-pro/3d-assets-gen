@@ -62,14 +62,33 @@ export function App(): ReactNode {
 function Gate({ client }: { client: QueryClient }): ReactNode {
   const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => fetchSession(signal), staleTime: Infinity });
   const [override, setOverride] = useState<boolean | null>(null);
-  const signedIn = override ?? session.data ?? null;
+  const signedIn = override ?? session.data?.signedIn ?? null;
   const signOut = (): void => {
     client.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
     setOverride(false);
   };
   if (signedIn === null) return <main className="grid min-h-screen place-items-center text-muted-foreground">{session.isError ? "Could not reach Asset Studio." : "Loading…"}</main>;
+  if (!signedIn && session.data?.workos) return <WorkOSSignIn />;
   if (!signedIn) return <SignIn onSignedIn={() => { setOverride(true); }} />;
   return <Studio onUnauthorised={signOut} />;
+}
+
+function WorkOSSignIn(): ReactNode {
+  const query = new URLSearchParams(window.location.search);
+  const failed = query.get("sign-in") === "failed";
+  query.delete("sign-in");
+  const returnTo = query.size ? `/?${query.toString()}` : "/";
+  const login = `/api/auth/workos/login?${new URLSearchParams({ returnTo }).toString()}`;
+  return (
+    <main className="grid min-h-screen place-items-center p-4">
+      <Card className="grid w-full max-w-sm gap-4 p-6" aria-labelledby="signin-title">
+        <Brand />
+        <h2 id="signin-title" className="sr-only">Sign in</h2>
+        <Button asChild><a href={login}>Sign in with WorkOS</a></Button>
+        {failed && <ErrorText>Sign-in failed. Try again with an email address approved for Asset Studio.</ErrorText>}
+      </Card>
+    </main>
+  );
 }
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }): ReactNode {

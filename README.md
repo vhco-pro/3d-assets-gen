@@ -79,6 +79,30 @@ The app keeps running while the owner is signed in on `win-main`; a scheduled ta
 logon. The access token lives only in `%LOCALAPPDATA%\AssetStudio\config.yaml` on `win-main`; read it
 with `ssh win-main type AppData\Local\AssetStudio\config.yaml` and pass it on yourself.
 
+### Sign in with WorkOS
+
+Register the app's exact HTTPS callback in the WorkOS Dashboard. On Win-main it is
+`https://win-main.tail6948f.ts.net/api/auth/workos/callback`. AuthKit uses the public-client PKCE
+flow. The browser returns to the existing Tailscale Serve route after sign-in. Keep the port
+bound to loopback and give each authorized user access to the app through Tailscale.
+
+On Win-main, store these settings in `%LOCALAPPDATA%\AssetStudio\workos.env` under the owner's
+account. Use the actual WorkOS client ID, a randomly generated 32-byte base64url secret distinct
+from the legacy access token, and the comma-separated list of allowed email addresses.
+
+```dotenv
+WORKOS_CLIENT_ID=client_example
+WORKOS_REDIRECT_URI=https://win-main.tail6948f.ts.net/api/auth/workos/callback
+WORKOS_SESSION_SECRET=REPLACE_WITH_RANDOM_BASE64URL_SECRET
+WORKOS_ALLOWED_EMAILS=owner@example.com,friend@example.com
+```
+
+Deploy a WorkOS-capable release. Compose passes the file to the server and the app shows
+**Sign in with WorkOS**. The server requires a verified email on the allowlist. It rejects access
+tokens and sessions issued through token sign-in. The legacy token still seeds existing push
+notification keys and supports rollback to a token-only release. Keep both secrets in the
+owner's local deployment files. Changing the WorkOS allowlist invalidates current app sessions.
+
 ## Security analysis
 
 What each language in the repository is checked with:
@@ -100,4 +124,4 @@ These steps happen outside the repository and complete access for the friend:
       the app.
 - [ ] Add `3d-assets-gen` to the `vhco-renovate` GitHub App installation (organisation settings, GitHub
       Apps, Configure), so dependency updates start.
-- [ ] Send the friend the HTTPS URL and the access token.
+- [ ] Send the friend the HTTPS URL once their verified email is on the WorkOS allowlist.
