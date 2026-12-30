@@ -9,6 +9,7 @@ import { ComfyError, type ComfyClient, type HistoryEntry, type QueueSnapshot } f
 import type { Config } from "./config.ts";
 import { assetDir, completeAsset, MIME, removeComfyFiles, uploadPath } from "./files.ts";
 import { deleteJob } from "./assets.ts";
+import { sweepExpiredBatches } from "./retention.ts";
 import type { ComfyState, TrackerView } from "./http.ts";
 import type { JobRow, QueueInfo } from "./jobs.ts";
 import type { Store } from "./store.ts";
@@ -138,7 +139,8 @@ export class Tracker implements TrackerView {
         });
     }, TICK_MS);
     this.sweepTimer = setInterval(() => {
-      if (!this.inFlight) this.sweep();
+      if (this.inFlight) sweepExpiredBatches(this.store, this.config, this.now());
+      else this.sweep();
     }, SWEEP_MS);
   }
 
@@ -408,6 +410,7 @@ export class Tracker implements TrackerView {
 
   /** Removes leftovers: the app's files in ComfyUI's folders, orphaned uploads, staging and collection directories. */
   sweep(opts: { atStart?: boolean } = {}): void {
+    sweepExpiredBatches(this.store, this.config, this.now());
     const stateOf = this.store.db.prepare("SELECT state, prompt_id FROM jobs WHERE id = ?");
     const removable = (jobId: string): boolean => {
       const row = stateOf.get(jobId) as { state: string; prompt_id: string | null } | null;

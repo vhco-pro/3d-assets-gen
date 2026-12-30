@@ -1,10 +1,12 @@
 // Zip exports: POST checks a selection and issues a one-time link; GET streams the zip with a manifest.
 import { statSync } from "node:fs";
 import { baseName, deleteJob, downloadAsset } from "./assets.ts";
+import { batchDelivery } from "./batch-delivery.ts";
 import type { Config } from "./config.ts";
 import { completeAsset } from "./files.ts";
 import type { ExtraRoutes } from "./http.ts";
 import { getJob, type JobRow } from "./jobs.ts";
+import { batchRevision, downloadStream, jobsInBatch, readBatch, settled } from "./retention.ts";
 import type { Store } from "./store.ts";
 
 export { slugFor } from "./assets.ts";
@@ -160,7 +162,52 @@ function select(store: Store, config: Config, ids: string[]): Selection {
   return { ok: true, jobs };
 }
 
+type Selected = Extract<Selection, { ok: true }>["jobs"];
+
+function bytesOf({ files }: Selected[number]): number {
+  return statSync(files.glb).size + statSync(files.source).size;
+}
+
+function exportParts(jobs: Selected): { groups: Selected[]; individual: Selected } {
+  const groups: Selected[] = [];
+  const individual: Selected = [];
+  let group: Selected = [];
+  let size = 0;
+  for (const item of jobs) {
+    const bytes = bytesOf(item);
+    if (bytes > MAX_EXPORT_BYTES) {
+      individual.push(item);
+      continue;
+    }
+    if (group.length >= MAX_EXPORT_ASSETS || size + bytes > MAX_EXPORT_BYTES) {
+      groups.push(group);
+      group = [];
+      size = 0;
+    }
+    group.push(item);
+    size += bytes;
+  }
+  if (group.length) groups.push(group);
+  return { groups, individual };
+}
+
+function zipResponse(store: Store, jobs: Selected, filename: string): Response {
+  const entries: Entry[] = [];
+  const manifest: Record<string, unknown>[] = [];
+  for (const { job, files } of jobs) {
+    const base = baseName(job);
+    const ext = files.source.slice(files.source.lastIndexOf(".") + 1);
+    entries.push({ name: `${base}.glb`, path: files.glb }, { name: `${base}.${ext}`, path: files.source });
+    manifest.push(manifestEntry(job, `${base}.glb`, `${base}.${ext}`));
+  }
+  entries.push({ name: "manifest.json", data: new TextEncoder().encode(JSON.stringify({ schema: 1, assets: manifest }, null, 2)) });
+  return new Response(downloadStream(store, jobs.map(({ job }) => job.batch_id), zipStream(entries)), {
+    headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${filename}"` },
+  });
+}
+
 export function assetRoutes(config: Config, now: () => number = Date.now): ExtraRoutes {
+  const delivery = batchDelivery(config, now);
   const links = new Map<string, Pending>();
   const prune = (): void => {
     for (const [k, v] of links) if (v.expires <= now()) links.delete(k);
@@ -168,6 +215,38 @@ export function assetRoutes(config: Config, now: () => number = Date.now): Extra
   return {
     async api(req: Request, url: URL, store: Store): Promise<Response | null> {
       const path = url.pathname;
+      const batch = /^\/api\/batches\/([^/]+)\/(download|transfer|receipt)(?:\/(\d+))?$/.exec(path);
+      if (batch) {
+        const [, id = "", action = "", part] = batch;
+        if (!UUID.test(id)) return Response.json({ error: "No such batch." }, { status: 404 });
+        if (part === undefined && action !== "download") return delivery(req, store, id, action);
+        if (action === "download" && req.method === "GET") {
+          const row = readBatch(store, id);
+          if (!row || row.purging) return Response.json({ error: "No such batch." }, { status: 404 });
+          const jobs = jobsInBatch(store, id);
+          if (!settled(jobs)) return Response.json({ error: "Wait until the batch finishes before downloading." }, { status: 409 });
+          const selected = select(store, config, jobs.filter((job) => job.state === "done").map((job) => job.id));
+          if (!selected.ok) return Response.json({ error: "An asset is missing." }, { status: 409 });
+          const revision = batchRevision(row, jobs);
+          const { groups, individual } = exportParts(selected.jobs);
+          const archiveName = (index: number): string => `asset-studio-${id.slice(0, 8)}-${String(index + 1)}.zip`;
+          if (part !== undefined) {
+            if (url.searchParams.get("revision") !== revision) return Response.json({ error: "The batch changed. Open the download again." }, { status: 409 });
+            const index = Number(part);
+            const group = groups[index];
+            return group ? zipResponse(store, group, archiveName(index)) : Response.json({ error: "No such download." }, { status: 404 });
+          }
+          return Response.json({
+            parts: [
+              ...groups.map((_, index) => ({ name: archiveName(index), url: `${path}/${String(index)}?revision=${revision}` })),
+              ...individual.flatMap(({ job, files }) => [
+                { name: `${baseName(job)}.glb`, url: `/api/assets/${job.id}/model.glb` },
+                { name: `${baseName(job)}${files.source.slice(files.source.lastIndexOf("."))}`, url: `/api/assets/${job.id}/source` },
+              ]),
+            ],
+          });
+        }
+      }
       const asset = /^\/api\/assets\/([^/]+)\/(model\.glb|source|thumb)$/.exec(path);
       if (asset && req.method === "GET") {
         const id = asset[1] ?? "";
@@ -193,7 +272,7 @@ export function assetRoutes(config: Config, now: () => number = Date.now): Extra
         }
         const sel = select(store, config, ids);
         if (!sel.ok) return Response.json({ error: "Only done assets can be exported." }, { status: 400 });
-        const bytes = sel.jobs.reduce((n, { files }) => n + statSync(files.glb).size + statSync(files.source).size, 0);
+        const bytes = sel.jobs.reduce((n, item) => n + bytesOf(item), 0);
         if (bytes > MAX_EXPORT_BYTES) {
           return Response.json({ error: `Exports hold at most ${String(MAX_EXPORT_ASSETS)} assets and 2 GiB; split the selection.` }, { status: 413 });
         }
@@ -210,19 +289,8 @@ export function assetRoutes(config: Config, now: () => number = Date.now): Extra
         links.delete(exp[1] ?? "");
         const sel = select(store, config, pending.jobs);
         if (!sel.ok) return new Response(null, { status: 302, headers: { location: "/?export=gone" } });
-        const entries: Entry[] = [];
-        const manifest: Record<string, unknown>[] = [];
-        for (const { job, files } of sel.jobs) {
-          const base = baseName(job);
-          const ext = files.source.slice(files.source.lastIndexOf(".") + 1);
-          entries.push({ name: `${base}.glb`, path: files.glb }, { name: `${base}.${ext}`, path: files.source });
-          manifest.push(manifestEntry(job, `${base}.glb`, `${base}.${ext}`));
-        }
-        entries.push({ name: "manifest.json", data: new TextEncoder().encode(JSON.stringify({ schema: 1, assets: manifest }, null, 2)) });
         const stamp = new Date(now()).toISOString().slice(0, 10);
-        return new Response(zipStream(entries), {
-          headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="asset-studio-${stamp}.zip"` },
-        });
+        return zipResponse(store, sel.jobs, `asset-studio-${stamp}.zip`);
       }
       return null;
     },

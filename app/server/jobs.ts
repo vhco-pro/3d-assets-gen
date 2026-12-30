@@ -31,6 +31,7 @@ export interface JobRow {
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
+  batch_delete_at?: number | null;
 }
 
 /** Queue information for a submitted job, from the tracker's latest /queue snapshot. */
@@ -42,6 +43,7 @@ export interface QueueInfo {
 export interface JobView {
   id: string;
   batchId: string;
+  batchDeleteAt: string | null;
   position: number;
   kind: "prompt" | "image";
   prompt: string | null;
@@ -67,6 +69,7 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = fals
   return {
     id: row.id,
     batchId: row.batch_id,
+    batchDeleteAt: row.batch_delete_at == null ? null : new Date(row.batch_delete_at).toISOString(),
     position: row.position,
     kind: row.kind,
     prompt: row.prompt,
@@ -92,7 +95,7 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = fals
 export type QueueLookup = (promptId: string | null) => QueueInfo | null;
 
 export function listJobs(store: Store, filter: { state?: string | null; batch?: string | null }, queue: QueueLookup, ready: (row: JobRow) => boolean = () => false): JobView[] {
-  const where: string[] = [];
+  const where = ["b.purging = 0"];
   const args: string[] = [];
   if (filter.state) {
     where.push("j.state = ?");
@@ -102,13 +105,13 @@ export function listJobs(store: Store, filter: { state?: string | null; batch?: 
     where.push("j.batch_id = ?");
     args.push(filter.batch);
   }
-  const sql = `SELECT j.* FROM jobs j JOIN batches b ON b.id = j.batch_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+  const sql = `SELECT j.*, b.delete_at AS batch_delete_at FROM jobs j JOIN batches b ON b.id = j.batch_id WHERE ${where.join(" AND ")}
     ORDER BY b.created_at DESC, b.id DESC, j.position ASC`;
   return (store.db.query(sql).all(...args) as JobRow[]).map((r) => jobView(r, r.state === "submitted" ? queue(r.prompt_id) : null, ready(r)));
 }
 
 export function getJob(store: Store, id: string): JobRow | null {
-  return store.db.query("SELECT * FROM jobs WHERE id = ?").get(id) as JobRow | null;
+  return store.db.query("SELECT j.*, b.delete_at AS batch_delete_at FROM jobs j JOIN batches b ON b.id = j.batch_id WHERE j.id = ? AND b.purging = 0").get(id) as JobRow | null;
 }
 
 export type ActionResult = { ok: true } | { ok: false; status: number; error: string };
@@ -124,6 +127,7 @@ export function retryJob(store: Store, config: Config, id: string, now: number =
   return store.db.transaction((): ActionResult => {
     const job = getJob(store, id);
     if (!job) return { ok: false, status: 404, error: "No such job." };
+    if (job.batch_delete_at != null) return { ok: false, status: 409, error: "Cancel scheduled batch deletion before retrying." };
     if (job.state !== "failed" && job.state !== "cancelled") return { ok: false, status: 409, error: "Only failed or cancelled jobs can be retried." };
     if (job.engine === "hunyuan") return { ok: false, status: 400, error: "Hunyuan3D is no longer available; use TRELLIS.2." };
     const unfinished = (store.db.query("SELECT COUNT(*) AS n FROM jobs WHERE state IN ('pending', 'submitted')").get() as { n: number }).n;

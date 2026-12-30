@@ -57,6 +57,34 @@ The Android emulator journey is run by hand (never by CI), on a host with KVM:
 
 Each run writes a transcript and screenshots to `.artifacts/phone/run-<n>/`.
 
+## Download and verify a batch from an agent
+
+Use the Asset Studio access token as `ASSET_STUDIO_TOKEN` and give the client an existing
+destination directory. Python 3.8 or newer is sufficient.
+
+```bash
+python3 scripts/download-batch.py "$ASSET_STUDIO_URL" "$BATCH_ID" ./downloads
+```
+
+The client saves the completed GLB and source files in a new subdirectory, closes and rereads each file,
+and sends their SHA-256 checksums. On success it prints JSON with the batch ID, directory, file count
+and `deleteAt` timestamp. Keep the saved files when retrying a failed transfer.
+
+Agents with their own download client can use the same authenticated API. Send
+`Authorization: Bearer <token>` on every request and use JSON for the POST bodies.
+
+| Request | Purpose |
+| --- | --- |
+| `POST /api/batches` | Submit prompts or images with a new UUID in `X-Batch-Id`. |
+| `GET /api/jobs?batch=<id>` | Read progress. Start verification when no job is `pending` or `submitted` and at least one is `done`. The current deadline appears as `batchDeleteAt`. |
+| `POST /api/batches/<id>/transfer` | Send `{}` to get the transfer `id` and the `files` array of `{name, url}` for successful outputs. |
+| `GET <url>` | Save each file from the manifest and compute SHA-256 over the bytes reread from its final destination. |
+| `POST /api/batches/<id>/receipt` | Send `{"id":"<transfer-id>","files":[{"name":"<filename>","sha256":"<hex>"}]}` with an entry for every downloaded file. A matching receipt returns `deleteAt`. An incomplete, mismatched or stale receipt returns `409` and creates no deadline. |
+| `DELETE /api/batches/<id>/receipt` | Cancel scheduled cleanup before it starts. |
+
+The default is seven days from a matching receipt. Starting a transfer or downloading files alone
+leaves the deadline empty.
+
 ## Deploy
 
 The app runs as a container under Docker Desktop on `win-main`, next to ComfyUI, and is reached through

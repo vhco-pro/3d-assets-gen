@@ -15,18 +15,29 @@ afterEach(() => {
 // Only finished backups count; SQLite may keep a -journal file beside one while VACUUM INTO writes it.
 const backups = (): string[] => (existsSync(join(dir, "backup")) ? readdirSync(join(dir, "backup")).filter((n) => n.endsWith(".sqlite")).sort() : []);
 
-test("the migration list still has 2 entries, so this release runs no migration", () => {
-  expect(MIGRATIONS).toHaveLength(2);
-});
-
-test("a new store is at schema 2 in WAL mode and writes no backup", () => {
-  expect(SCHEMA_VERSION).toBe(2);
+test("a fresh store uses the latest schema in WAL mode and writes no backup", () => {
   const s = openStore(dir);
-  expect(s.schemaVersion()).toBe(2);
+  expect(s.schemaVersion()).toBe(SCHEMA_VERSION);
   expect((s.db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
   s.close();
   openStore(dir).close();
   expect(backups()).toEqual([]);
+});
+
+test("schema 3 preserves existing batches without scheduling deletion", () => {
+  const old = openStore(dir, { migrations: MIGRATIONS.slice(0, 2) });
+  old.db.run("INSERT INTO batches (id, kind, presets, hash, created_at) VALUES ('old', 'prompt', '{}', 'h', 1)");
+  old.db.run(`INSERT INTO jobs (id, batch_id, position, kind, prompt, engine, faces, tex, style, seed, state, created_at)
+    VALUES ('model', 'old', 0, 'prompt', 'a crate', 'trellis', 10000, 2048, 1, 7, 'done', 1234)`);
+  old.close();
+  const upgraded = openStore(dir);
+  expect(upgraded.schemaVersion()).toBe(3);
+  expect(upgraded.db.query("SELECT delete_at, verified_at, purging FROM batches WHERE id = 'old'").get()).toEqual({
+    delete_at: null, verified_at: null, purging: 0,
+  });
+  expect(upgraded.db.query("SELECT state FROM jobs WHERE id = 'model'").get()).toEqual({ state: "done" });
+  upgraded.close();
+  expect(backups()[0]).toMatch(/^schema-2-\d+\.sqlite$/);
 });
 
 test("a database from a newer schema is refused with both versions in the message", () => {
@@ -55,7 +66,7 @@ test("schema 2 adds shared_style (null) and queued_at (created_at) to existing r
   v1.db.run(`INSERT INTO jobs (id, batch_id, position, kind, prompt, engine, faces, tex, style, seed, state, created_at)
     VALUES ('j1', 'b1', 0, 'prompt', 'a crate', 'trellis', 10000, 2048, 1, 7, 'done', 1234)`);
   v1.close();
-  const s = openStore(dir);
+  const s = openStore(dir, { migrations: MIGRATIONS.slice(0, 2) });
   expect(s.schemaVersion()).toBe(2);
   expect(s.db.query("SELECT shared_style, queued_at FROM jobs WHERE id = 'j1'").get()).toEqual({ shared_style: null, queued_at: 1234 });
   s.close();

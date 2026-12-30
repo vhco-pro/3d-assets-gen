@@ -3,6 +3,7 @@ import { Box, Camera, ChevronDown, ImagePlus, Images } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode, type SyntheticEvent } from "react";
 import { DEFAULT_QUALITY, DEFAULT_SHARED_STYLE, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIANTS, QUALITIES, qualityByName, remixQuality, type QualityName } from "../pipeline/presets.ts";
 import { ApiError, deleteJob, fetchHealth, fetchJobs, fetchSession, jobAction, signIn, submitImages, submitPrompts, type Job, type PresetsInput } from "./api.ts";
+import { BatchDelivery } from "./BatchDelivery.tsx";
 import { AssetGone, AssetPage, GONE_MESSAGE } from "./AssetPage.tsx";
 import { ErrorText, label, plural, qualityText, StateBadge, useSelection } from "./common.tsx";
 import { Button } from "./components/ui/button.tsx";
@@ -548,7 +549,7 @@ function JobRow({ job, est, now, onAction }: { job: Job; est: Estimates; now: nu
         {job.error && <ErrorText live={false}>{job.error}</ErrorText>}
         <div className="flex flex-wrap gap-1.5">
           {unfinished && <Button type="button" size="sm" onClick={() => { onAction(() => jobAction(job.id, "cancel")); }}>Cancel</Button>}
-          {(job.state === "failed" || job.state === "cancelled") && (
+          {(job.state === "failed" || job.state === "cancelled") && job.batchDeleteAt == null && (
             <>
               <Button type="button" size="sm" onClick={() => { onAction(() => jobAction(job.id, "retry")); }}>Retry</Button>
               <Button type="button" size="sm" variant="delete" onClick={() => { onAction(() => deleteJob(job.id)); }}>Delete</Button>
@@ -567,7 +568,10 @@ function BatchGroup({ jobs, all, est, now, open, onOpenChange }: { jobs: Job[]; 
   const [first] = all;
   const done = all.filter((j) => j.state === "done").length;
   const unfinished = all.filter((j) => j.state === "pending" || j.state === "submitted");
+  const failed = all.filter((j) => j.state === "failed").length;
+  const cancelled = all.filter((j) => j.state === "cancelled").length;
   const retryable = all.filter((j) => j.state === "failed" || j.state === "cancelled");
+  const deleteAt = first?.batchDeleteAt ?? null;
   // Batch actions go one job at a time, continue past a refusal and report how many were refused.
   const runEach = async (targets: Job[], fn: (id: string) => Promise<void>, verb: string): Promise<void> => {
     setBusy(true);
@@ -602,9 +606,15 @@ function BatchGroup({ jobs, all, est, now, open, onOpenChange }: { jobs: Job[]; 
           <span className="clamp min-w-0 flex-1 font-semibold" title={first ? label(first) : ""}>{first ? label(first) : ""}</span>
           <span className="text-sm tabular-nums text-muted-foreground">{`${String(done)} of ${String(all.length)} done`}</span>
           {unfinished.length > 0 && <Button type="button" size="sm" disabled={busy} onClick={() => { void runEach(unfinished, (id) => jobAction(id, "cancel"), "cancelled"); }}>Cancel all</Button>}
-          {retryable.length > 0 && <Button type="button" size="sm" disabled={busy} onClick={() => { void runEach(retryable, (id) => jobAction(id, "retry"), "retried"); }}>Retry failed</Button>}
+          {retryable.length > 0 && !deleteAt && <Button type="button" size="sm" disabled={busy} onClick={() => { void runEach(retryable, (id) => jobAction(id, "retry"), "retried"); }}>Retry failed</Button>}
         </div>
         <Progress value={Math.round((done / Math.max(1, all.length)) * 100)} aria-label="Batch progress" className="h-1.5" />
+        {first && done > 0 && unfinished.length === 0 && (
+          <>
+            {(failed > 0 || cancelled > 0) && <p className="text-sm text-muted-foreground">{`${String(failed)} failed, ${String(cancelled)} cancelled. Only successful files can be saved.`}</p>}
+            <BatchDelivery id={first.batchId} deleteAt={deleteAt} />
+          </>
+        )}
         {error && <ErrorText>{error}</ErrorText>}
         <CollapsibleContent asChild>
           <ul className="grid gap-2">
@@ -624,13 +634,13 @@ function Queue({ jobs, loading, error, showEmpty = false }: { jobs: Job[]; loadi
   const [firstOpen, setFirstOpen] = useState<Record<string, boolean>>({});
   const rows = jobs.filter((j) => j.state !== "done");
   const failedLoad = error && !(error instanceof ApiError && error.status === 401);
-  if (!loading && !failedLoad && rows.length === 0) {
+  if (!loading && !failedLoad && jobs.length === 0) {
     // The desktop queue hides when empty; the phone's Queue screen says so instead.
     return showEmpty ? <Card className="p-4 text-muted-foreground" data-testid="queue">Nothing in the queue.</Card> : null;
   }
   const est = estimates(jobs.map((j) => ({ id: j.id, state: j.state, running: j.running, queuePosition: j.queuePosition, faces: j.faces, tex: j.tex, queuedAt: j.queuedAt, startedAt: j.startedAt, finishedAt: j.finishedAt })), now);
   const batches: string[] = [];
-  for (const j of rows) if (!batches.includes(j.batchId)) batches.push(j.batchId);
+  for (const j of jobs) if (!batches.includes(j.batchId)) batches.push(j.batchId);
   const unseen = batches.filter((b) => !(b in firstOpen));
   if (unseen.length > 0) {
     setFirstOpen((f) => ({ ...f, ...Object.fromEntries(unseen.map((b) => [b, jobs.some((j) => j.batchId === b && (j.state === "pending" || j.state === "submitted"))])) }));
@@ -657,7 +667,8 @@ function Queue({ jobs, loading, error, showEmpty = false }: { jobs: Job[]; loadi
         {batches.map((b) => {
           const all = jobs.filter((j) => j.batchId === b);
           const open = openState[b] ?? firstOpen[b] ?? all.some((j) => j.state === "pending" || j.state === "submitted");
-          return <BatchGroup key={b} jobs={rows.filter((j) => j.batchId === b)} all={all} est={est} now={now} open={open} onOpenChange={(o) => { setOpenState((s) => ({ ...s, [b]: o })); }} />;
+          const visible = rows.filter((j) => j.batchId === b);
+          return <BatchGroup key={b} jobs={visible.length ? visible : all} all={all} est={est} now={now} open={open} onOpenChange={(o) => { setOpenState((s) => ({ ...s, [b]: o })); }} />;
         })}
       </ul>
     </Card>

@@ -240,6 +240,8 @@ export async function createBatch(req: Request, ctx: BatchContext): Promise<Resp
   const id = req.headers.get("x-batch-id") ?? "";
   if (!UUID.test(id)) return json(400, { error: "X-Batch-Id must be a lowercase UUID batch ID." });
   const { store, config } = ctx;
+  const unavailable = store.db.query("SELECT 1 FROM retired_batches WHERE id = ? UNION ALL SELECT 1 FROM batches WHERE id = ? AND purging = 1");
+  if (unavailable.get(id, id)) return json(409, { error: "This batch has expired. Use a new batch ID to generate again." });
   const type = req.headers.get("content-type") ?? "";
   const length = Number(req.headers.get("content-length") ?? "0");
   let stagingDir: string | null = null;
@@ -292,6 +294,7 @@ export async function createBatch(req: Request, ctx: BatchContext): Promise<Resp
     const now = ctx.now();
     const uploadsDir = join(config.dataDir, "uploads", id);
     const insert = store.db.transaction((): Response => {
+      if (unavailable.get(id, id)) return fail(409, "This batch has expired. Use a new batch ID to generate again.");
       const again = existingBatch(store, id);
       if (again) {
         return again.hash === hash ? json(200, { batch: { id, jobs: batchJobs(store, id) } }) : fail(409, `Batch ID ${id} was already used for different content.`);

@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Config } from "./config.ts";
+import { DEFAULT_RETENTION_DAYS, type Config } from "./config.ts";
 
 export const TEST_TOKEN = "dGVzdC10b2tlbi1mb3ItYXNzZXQtc3R1ZGlvLXVuaXQtdGVzdHM";
 
@@ -22,6 +22,7 @@ export function testDirs(overrides: Partial<Config> = {}): TestDirs {
     comfyInputDir: join(comfy, "input", "asset-studio"),
     comfyOutputDir: join(comfy, "output", "asset-studio"),
     token: TEST_TOKEN,
+    retentionDays: DEFAULT_RETENTION_DAYS,
     limits: { batchJobs: 25, batchImageBytes: 200 * 1024 * 1024, unfinishedJobs: 100 },
     ...overrides,
   };
