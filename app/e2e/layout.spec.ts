@@ -192,7 +192,8 @@ for (const [w, h] of PHONE_VIEWPORTS) {
       await tabs.getByRole("link", { name }).click();
       await expect(page.locator(`[data-screen="${name.toLowerCase()}"]`)).toBeVisible();
       await checkLayout(page, { hitArea: true });
-      await page.screenshot({ path: join(SHOTS, `${String(w)}x${String(h)}-${name.toLowerCase()}.png`), fullPage: true });
+      // Earlier journeys can grow these lists past WebKit's full-page capture limit.
+      await page.screenshot({ path: join(SHOTS, `${String(w)}x${String(h)}-${name.toLowerCase()}.png`) });
     }
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await checkLayout(page, { hitArea: true });
