@@ -8,6 +8,6 @@
     "types": [],
     "paths": { "@/*": ["./app/web/*"] }
   },
-  "include": ["app/web", "app/pipeline/presets.ts"],
+  "include": ["app/web", "app/pipeline/presets.ts", "app/pipeline/speech.ts"],
   "exclude": ["app/web/**/*.test.ts", "app/web/sw.ts"]
 }

@@ -1,7 +1,7 @@
 // HTTP server: routing, authentication and the JSON API. The page and its assets are served by `static.ts`.
 import type { Server } from "bun";
 import { signedModelPath, verifySignedModel } from "./arlink.ts";
-import { downloadAsset } from "./assets.ts";
+import { downloadAsset, speechAudio } from "./assets.ts";
 import { clientAddress, defaultTrustedPeers, FailureLimiter, makeCookieValue, readCookie, sameSecret, SESSION_COOKIE, sessionCookieHeader, verifyCookieValue } from "./auth.ts";
 import { createBatch } from "./batches.ts";
 import type { Config } from "./config.ts";
@@ -9,6 +9,7 @@ import { completeAsset } from "./files.ts";
 import { getJob, jobView, listJobs, requestCancel, retryJob, type JobRow, type QueueInfo } from "./jobs.ts";
 import { openStore, type Store } from "./store.ts";
 import { APP_COMMIT, APP_VERSION } from "./version.ts";
+import { finishWorkOS, startWorkOS, WORKOS_CALLBACK, WORKOS_LOGIN, workosSessionKey, type WorkOSFetch } from "./workos.ts";
 import { createReporter } from "../cli/report.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -19,6 +20,7 @@ export type ComfyState = "reachable" | "offline" | "incompatible";
 /** What the HTTP layer needs from the tracker. */
 export interface TrackerView {
   health(): { comfyui: ComfyState; version: string | null };
+  speechReady?(): boolean;
   queueInfo(promptId: string | null): QueueInfo | null;
   /** A small source image for an unfinished job, or null when there is none yet (Design > HTTP API). */
   sourcePreview(job: JobRow): string | null;
@@ -34,6 +36,7 @@ export interface ExtraRoutes {
 
 export interface ServerOptions {
   now?: () => number;
+  workosFetch?: WorkOSFetch;
   trustedPeers?: Set<string>;
   /** false: no tracker (tests of the HTTP layer). A factory: build one around the store. */
   tracker?: false | ((store: Store) => TrackerView);
@@ -55,6 +58,10 @@ function err(status: number, message: string): Response {
 
 export function createServer(config: Config, opts: ServerOptions = {}): RunningServer {
   const now = opts.now ?? Date.now;
+  const workos = config.workos;
+  const sessionKey = workos ? workosSessionKey(workos) : config.token;
+  const modelKey = workos?.sessionSecret ?? config.token;
+  const signInMessage = workos ? "Sign in with WorkOS." : "Sign in with the access token.";
   const store = openStore(config.dataDir);
   const trusted = opts.trustedPeers ?? defaultTrustedPeers();
   const limiter = new FailureLimiter(now);
@@ -63,11 +70,15 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
   const queueInfo = (id: string | null): QueueInfo | null => tracker?.queueInfo(id) ?? null;
   const previewOf = (row: JobRow): string | null => (row.state === "pending" || row.state === "submitted" ? (tracker?.sourcePreview(row) ?? null) : null);
 
+  function hasSession(req: Request): boolean {
+    const cookie = readCookie(req, SESSION_COOKIE);
+    return cookie !== null && verifyCookieValue(sessionKey, cookie, now());
+  }
+
   function authorised(req: Request): boolean {
     const auth = req.headers.get("authorization");
-    if (auth?.startsWith("Bearer ")) return sameSecret(auth.slice(7), config.token);
-    const cookie = readCookie(req, SESSION_COOKIE);
-    return cookie !== null && verifyCookieValue(config.token, cookie, now());
+    if (!workos && auth?.startsWith("Bearer ")) return sameSecret(auth.slice(7), config.token);
+    return hasSession(req);
   }
 
   function presentedCredentials(req: Request): boolean {
@@ -84,20 +95,25 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
     const failed = (): Response => {
       if (limiter.overLimit(client)) return err(429, "Too many failed sign-in attempts; wait a minute.");
       limiter.record(client);
-      return err(401, "Sign in with the access token.");
+      return err(401, signInMessage);
     };
 
     if (path === "/api/health" && req.method === "GET") {
       const h = tracker?.health() ?? { comfyui: "offline" as const, version: null };
-      return Response.json({ version: APP_VERSION, commit: APP_COMMIT, comfyui: h.comfyui, comfyuiVersion: h.version });
+      return Response.json({ version: APP_VERSION, commit: APP_COMMIT, comfyui: h.comfyui, comfyuiVersion: h.version, speech: tracker?.speechReady?.() ?? false });
     }
     if (path === "/api/session" && req.method === "GET") {
       // Lets the page learn whether its cookie is valid without a failing call. It looks at the cookie
       // alone (a bearer token here could be used to test tokens) and never counts as a failure.
-      const cookie = readCookie(req, SESSION_COOKIE);
-      return Response.json({ signedIn: cookie !== null && verifyCookieValue(config.token, cookie, now()) });
+      return Response.json(workos ? { signedIn: hasSession(req), method: "workos" } : { signedIn: hasSession(req) },
+        { headers: { "cache-control": "no-store" } });
+    }
+    if (workos && req.method === "GET") {
+      if (path === WORKOS_LOGIN) return startWorkOS(workos, url);
+      if (path === WORKOS_CALLBACK) return finishWorkOS(req, url, workos, sessionKey, now, opts.workosFetch ?? fetch);
     }
     if (path === "/api/session" && req.method === "POST") {
+      if (workos) return err(405, signInMessage);
       let token: unknown;
       try {
         token = ((await req.json()) as { token?: unknown }).token;
@@ -113,7 +129,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
     const glbMatch = /^\/api\/assets\/([^/]+)\/model\.glb$/.exec(path);
     if (glbMatch && req.method === "GET" && (url.searchParams.has("exp") || url.searchParams.has("sig"))) {
       const id = glbMatch[1] ?? "";
-      if (!UUID.test(id) || !verifySignedModel(config.token, id, url.searchParams.get("exp") ?? "", url.searchParams.get("sig") ?? "", now())) return failed();
+      if (!UUID.test(id) || !verifySignedModel(modelKey, id, url.searchParams.get("exp") ?? "", url.searchParams.get("sig") ?? "", now())) return failed();
       const res = downloadAsset(store, config, id, "model.glb");
       if (res.ok) {
         res.headers.set("cache-control", "private, no-store");
@@ -122,12 +138,19 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
       return res;
     }
     if (!authorised(req)) {
-      return presentedCredentials(req) ? failed() : err(401, "Sign in with the access token.");
+      return presentedCredentials(req) ? failed() : err(401, signInMessage);
     }
 
-    if (path === "/api/batches" && req.method === "POST") return createBatch(req, { store, config, now });
+    if (path === "/api/batches" && req.method === "POST") return createBatch(req, { store, config, now, speechReady: tracker?.speechReady?.() ?? false });
     if (path === "/api/jobs" && req.method === "GET") {
-      return Response.json({ jobs: listJobs(store, { state: url.searchParams.get("state"), batch: url.searchParams.get("batch") }, queueInfo, (r) => previewOf(r) !== null) });
+      const media = url.searchParams.get("media") === "speech" ? "speech" : "model";
+      return Response.json({ jobs: listJobs(store, { state: url.searchParams.get("state"), batch: url.searchParams.get("batch"), media }, queueInfo, (r) => previewOf(r) !== null) });
+    }
+    const audioMatch = /^\/api\/assets\/([^/]+)\/audio\.wav$/.exec(path);
+    if (audioMatch && req.method === "GET") {
+      const id = audioMatch[1] ?? "";
+      if (!UUID.test(id)) return err(404, "No such voice take.");
+      return speechAudio(store, config, id, req.headers.get("range"), url.searchParams.has("download"));
     }
     const previewMatch = /^\/api\/jobs\/([^/]+)\/source-preview$/.exec(path);
     if (previewMatch && req.method === "GET") {
@@ -158,7 +181,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
       const id = arMatch[1] ?? "";
       const job = UUID.test(id) ? getJob(store, id) : null;
       if (!job || job.state !== "done" || !completeAsset(config, id)) return err(404, "No such asset.");
-      return Response.json({ url: signedModelPath(config.token, id, now()) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ url: signedModelPath(modelKey, id, now()) }, { headers: { "cache-control": "no-store" } });
     }
     const extra = await opts.routes?.api?.(req, url, store);
     if (extra) return extra;

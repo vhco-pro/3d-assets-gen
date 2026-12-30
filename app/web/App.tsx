@@ -20,6 +20,7 @@ import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUER
 import { estimates, formatDuration } from "./queue.ts";
 import { Brand, DesktopShell, PhoneLibrary, PhoneShell } from "./Shell.tsx";
 import { Viewer } from "./Viewer.tsx";
+import { Voice, VoiceBatches } from "./Voice.tsx";
 
 export { label, stateTerm } from "./common.tsx";
 
@@ -53,14 +54,33 @@ export function App(): ReactNode {
 function Gate({ client }: { client: QueryClient }): ReactNode {
   const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => fetchSession(signal), staleTime: Infinity });
   const [override, setOverride] = useState<boolean | null>(null);
-  const signedIn = override ?? session.data ?? null;
+  const signedIn = override ?? session.data?.signedIn ?? null;
   const signOut = (): void => {
     client.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
     setOverride(false);
   };
   if (signedIn === null) return <main className="grid min-h-screen place-items-center text-muted-foreground">{session.isError ? "Could not reach Asset Studio." : "Loading…"}</main>;
+  if (!signedIn && session.data?.workos) return <WorkOSSignIn />;
   if (!signedIn) return <SignIn onSignedIn={() => { setOverride(true); }} />;
   return <Studio onUnauthorised={signOut} />;
+}
+
+function WorkOSSignIn(): ReactNode {
+  const query = new URLSearchParams(window.location.search);
+  const failed = query.get("sign-in") === "failed";
+  query.delete("sign-in");
+  const returnTo = query.size ? `/?${query.toString()}` : "/";
+  const login = `/api/auth/workos/login?${new URLSearchParams({ returnTo }).toString()}`;
+  return (
+    <main className="grid min-h-screen place-items-center p-4">
+      <Card className="grid w-full max-w-sm gap-6 p-6 sm:p-8" aria-labelledby="signin-title">
+        <Brand />
+        <h1 id="signin-title" className="workspace-title">Sign in</h1>
+        <Button asChild variant="primary" size="lg"><a href={login}>Sign in with WorkOS</a></Button>
+        {failed && <ErrorText>Sign-in failed. Try again with an email address approved for Asset Studio.</ErrorText>}
+      </Card>
+    </main>
+  );
 }
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }): ReactNode {
@@ -215,11 +235,15 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     let content: ReactNode;
     if (route.asset !== null) {
       content = assetJob ? <AssetPage job={assetJob} onLibrary={phoneLibrary} onRemix={() => { startRemix(assetJob); goTab("create"); }} /> : assetGone ? <AssetGone onLibrary={phoneLibrary} /> : <p className="text-muted-foreground">Loading…</p>;
+    } else if (route.tab === "voice") {
+      content = <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />;
     } else if (route.tab === "queue") {
       content = (
         <section data-screen="queue" className="grid gap-4">
           <Card className="p-4"><NotifySwitch n={notifications} /></Card>
+          <a className="inline-flex min-h-11 w-fit items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
           <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
+          <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
         </section>
       );
     } else if (route.tab === "library") {
@@ -234,10 +258,12 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     );
   }
 
+  const mode = route.tab === "voice" ? "voice" : route.tab === "queue" ? "batches" : "workspace";
   const dialog = preview ?? (assetJob ? { job: assetJob, opener: null } : null);
   return (
     <>
       <DesktopShell
+        mode={mode}
         status={comfy === "reachable" && (
           <p className="flex items-center gap-2">
             <span className="connection-dot" aria-hidden="true" />
@@ -246,21 +272,42 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         )}
         settings={<div className="workspace-notifications" data-testid="notifications"><NotifySwitch n={notifications} /></div>}
       >
-        <div className="workspace-heading">
-          <div className="workspace-intro">
-            <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>3D assets</h1>
-            <p>Generate 3D models from prompts or reference images.</p>
-          </div>
-          {jobs.data && <QueueStatus jobs={list} />}
-        </div>
-        {banners}
-        <div className="layout">
-          <Composer key={remix.seq} draft={remix.draft} dropZone />
-          <div className="grid min-w-0 gap-5">
-            <Library jobs={done} onPreview={(job, opener) => { setPreview({ job, opener }); }} />
+        {mode !== "workspace" && banners}
+        {mode === "voice" && (
+          <section className="grid w-full max-w-3xl gap-5">
+            <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>Voice</h1>
+            <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
+          </section>
+        )}
+        {mode === "batches" && (
+          <section className="grid w-full max-w-3xl gap-5">
+            <div className="workspace-heading">
+              <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>Batches</h1>
+              <a className="inline-flex min-h-11 items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
+            </div>
             <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
-          </div>
-        </div>
+            <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
+          </section>
+        )}
+        {mode === "workspace" && (
+          <>
+            <div className="workspace-heading">
+              <div className="workspace-intro">
+                <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>3D assets</h1>
+                <p>Generate 3D models from prompts or reference images.</p>
+              </div>
+              {jobs.data && <QueueStatus jobs={list} />}
+            </div>
+            {banners}
+            <div className="layout">
+              <Composer key={remix.seq} draft={remix.draft} dropZone />
+              <div className="grid min-w-0 gap-5">
+                <Library jobs={done} onPreview={(job, opener) => { setPreview({ job, opener }); }} />
+                <Queue jobs={list} loading={jobs.isPending} error={jobs.error} />
+              </div>
+            </div>
+          </>
+        )}
       </DesktopShell>
       {dialog && (
         <Viewer

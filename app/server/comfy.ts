@@ -111,6 +111,17 @@ export class ComfyClient {
     return typeof body.system.comfyui_version === "string" ? body.system.comfyui_version : null;
   }
 
+  async hasNode(name: string): Promise<boolean> {
+    const body = await this.json(`/object_info/${encodeURIComponent(name)}`);
+    return isRecord(body) && isRecord(body[name]);
+  }
+
+  async voiceReady(node: string): Promise<boolean> {
+    if (!(await this.hasNode(node))) return false;
+    const body = await this.json("/asset-studio/voice-ready");
+    return isRecord(body) && body.ready === true;
+  }
+
   async queue(): Promise<QueueSnapshot> {
     const body = await this.json("/queue");
     if (!isRecord(body)) throw new ComfyError("server", "ComfyUI /queue answer is not an object");

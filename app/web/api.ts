@@ -30,6 +30,10 @@ export interface Job {
   finishedAt: number | null;
   sharedStyle: string | null;
   sourceReady: boolean;
+  direction?: string;
+  speechLine?: number;
+  speechTake?: number;
+  speechLines?: number;
 }
 
 export interface Health {
@@ -37,6 +41,7 @@ export interface Health {
   commit: string;
   comfyui: "reachable" | "offline" | "incompatible";
   comfyuiVersion: string | null;
+  speech?: boolean;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -70,15 +75,41 @@ export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
   return body as unknown as Health;
 }
 
-export async function fetchJobs(signal?: AbortSignal): Promise<Job[]> {
-  const body: unknown = await (await call("/api/jobs", {}, signal)).json();
+export async function fetchJobs(signal?: AbortSignal, media: "model" | "speech" = "model"): Promise<Job[]> {
+  const body: unknown = await (await call(media === "speech" ? "/api/jobs?media=speech" : "/api/jobs", {}, signal)).json();
   if (!isRecord(body) || !Array.isArray(body.jobs)) throw new ApiError(0, "Unexpected job list from the server.");
   return body.jobs.map(parseJob);
 }
 
-export async function fetchSession(signal?: AbortSignal): Promise<boolean> {
+export async function submitSpeech(batch: { id: string; lines: string[]; direction: string; takes: number }): Promise<void> {
+  const { id, ...fields } = batch;
+  await call("/api/batches", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-batch-id": id },
+    body: JSON.stringify({ kind: "speech", ...fields }),
+  });
+}
+
+export async function downloadVoiceBatch({ id, jobs }: { id: string; jobs: string[] }): Promise<void> {
+  const res = await call(`/api/batches/${id}/voice-export`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jobs }),
+  });
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `voice-${id.slice(0, 8)}.zip`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
+}
+
+export async function fetchSession(signal?: AbortSignal): Promise<{ signedIn: boolean; workos: boolean }> {
   const body: unknown = await (await call("/api/session", {}, signal)).json();
-  return isRecord(body) && body.signedIn === true;
+  if (!isRecord(body) || typeof body.signedIn !== "boolean") throw new ApiError(0, "Unexpected session data.");
+  return { signedIn: body.signedIn, workos: body.method === "workos" };
 }
 
 export async function signIn(token: string): Promise<void> {

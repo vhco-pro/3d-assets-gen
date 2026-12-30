@@ -6,6 +6,15 @@ import { join } from "node:path";
 export const DB_FILE = "asset-studio.sqlite";
 export type Migration = (db: Database) => void;
 
+function addRetention(db: Database): void {
+  db.run("ALTER TABLE batches ADD COLUMN verified_at INTEGER");
+  db.run("ALTER TABLE batches ADD COLUMN delete_at INTEGER");
+  db.run("ALTER TABLE batches ADD COLUMN receipt_version INTEGER NOT NULL DEFAULT 0");
+  db.run("ALTER TABLE batches ADD COLUMN purging INTEGER NOT NULL DEFAULT 0");
+  db.run("CREATE INDEX batches_delete_at ON batches (delete_at) WHERE delete_at IS NOT NULL");
+  db.run("CREATE TABLE retired_batches (id TEXT PRIMARY KEY)");
+}
+
 /** Migration i brings the schema from version i to i + 1. */
 export const MIGRATIONS: Migration[] = [
   (db) => {
@@ -51,13 +60,17 @@ export const MIGRATIONS: Migration[] = [
     db.run("ALTER TABLE jobs ADD COLUMN queued_at INTEGER");
     db.run("UPDATE jobs SET queued_at = created_at");
   },
+  addRetention,
+  // The model-retention and voice releases each used schema 3. Upgrade by the columns present.
   (db) => {
-    db.run("ALTER TABLE batches ADD COLUMN verified_at INTEGER");
-    db.run("ALTER TABLE batches ADD COLUMN delete_at INTEGER");
-    db.run("ALTER TABLE batches ADD COLUMN receipt_version INTEGER NOT NULL DEFAULT 0");
-    db.run("ALTER TABLE batches ADD COLUMN purging INTEGER NOT NULL DEFAULT 0");
-    db.run("CREATE INDEX batches_delete_at ON batches (delete_at) WHERE delete_at IS NOT NULL");
-    db.run("CREATE TABLE retired_batches (id TEXT PRIMARY KEY)");
+    const columns = db.query<{ name: string }, []>("PRAGMA table_info(batches)").all();
+    if (!columns.some(({ name }) => name === "delete_at")) addRetention(db);
+    if (!columns.some(({ name }) => name === "media")) {
+      db.run("ALTER TABLE batches ADD COLUMN media TEXT NOT NULL DEFAULT 'model' CHECK (media IN ('model', 'speech'))");
+      db.run("ALTER TABLE jobs ADD COLUMN media TEXT NOT NULL DEFAULT 'model' CHECK (media IN ('model', 'speech'))");
+      db.run("ALTER TABLE jobs ADD COLUMN speech_direction TEXT");
+      db.run("ALTER TABLE jobs ADD COLUMN speech_revision TEXT");
+    }
   },
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -1,5 +1,5 @@
 // Desktop section links and the phone shell share the same workspace labels and icons.
-import { ArrowLeft, Box, Images, ListOrdered, PanelLeft, SquarePen } from "lucide-react";
+import { ArrowLeft, Box, Images, Layers3, ListOrdered, Mic, PanelLeft, SquarePen } from "lucide-react";
 import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import type { Job } from "./api.ts";
 import { ErrorText, label, plural, qualityText, useSelection } from "./common.tsx";
@@ -7,10 +7,12 @@ import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { TABS, tabHref, type Tab } from "./nav.ts";
 
-const TITLES: Record<Tab, string> = { create: "Create", queue: "Queue", library: "Library" };
-const ICONS: Record<Tab, typeof Images> = { create: SquarePen, queue: ListOrdered, library: Images };
+const TITLES: Record<Tab, string> = { create: "Create", voice: "Voice", queue: "Queue", library: "Library" };
+const ICONS: Record<Tab, typeof Images> = { create: SquarePen, voice: Mic, queue: ListOrdered, library: Images };
 
-const SECTION_IDS: Record<Tab, string> = { create: "workspace-title", queue: "queue-heading", library: "library-heading" };
+const SECTIONS = { create: "workspace-title", queue: "queue-heading", library: "library-heading" } as const;
+const DESKTOP_TABS = ["create", "queue", "library"] as const;
+type DesktopMode = "workspace" | "voice" | "batches";
 
 export function Brand(): ReactNode {
   return (
@@ -26,12 +28,13 @@ function subscribeToSection(change: () => void): () => void {
   return () => { window.removeEventListener("hashchange", change); };
 }
 
-function currentSection(): Tab {
-  return TABS.find((tab) => window.location.hash === `#${SECTION_IDS[tab]}`) ?? "create";
+function currentSection(): (typeof DESKTOP_TABS)[number] {
+  return DESKTOP_TABS.find((tab) => window.location.hash === `#${SECTIONS[tab]}`) ?? "create";
 }
 
-export function DesktopShell({ status, settings, children }: { status: ReactNode; settings: ReactNode; children: ReactNode }): ReactNode {
+export function DesktopShell({ mode, status, settings, children }: { mode: DesktopMode; status: ReactNode; settings: ReactNode; children: ReactNode }): ReactNode {
   const section = useSyncExternalStore(subscribeToSection, currentSection);
+  const title = mode === "workspace" ? TITLES[section] : mode === "voice" ? "Voice" : "Batches";
   const [collapsed, setCollapsed] = useState(false);
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
@@ -41,15 +44,24 @@ export function DesktopShell({ status, settings, children }: { status: ReactNode
         <Brand />
         <nav aria-label="Workspace sections" className="workspace-nav">
           <p>Workspace</p>
-          {TABS.map((tab) => {
+          {DESKTOP_TABS.map((tab) => {
             const Icon = ICONS[tab];
+            const anchor = `#${SECTIONS[tab]}`;
             return (
-              <a key={tab} href={`#${SECTION_IDS[tab]}`} aria-current={section === tab ? "location" : undefined} aria-label={TITLES[tab]} title={collapsed ? TITLES[tab] : undefined}>
+              <a key={tab} href={mode === "workspace" ? anchor : tabHref("create") + anchor} aria-current={mode === "workspace" && section === tab ? "location" : undefined} aria-label={TITLES[tab]} title={collapsed ? TITLES[tab] : undefined}>
                 <Icon size={17} aria-hidden="true" />
                 <span>{TITLES[tab]}</span>
               </a>
             );
           })}
+          <a href={tabHref("voice")} aria-current={mode === "voice" ? "page" : undefined} aria-label="Voice" title={collapsed ? "Voice" : undefined}>
+            <Mic size={17} aria-hidden="true" />
+            <span>Voice</span>
+          </a>
+          <a href={tabHref("queue")} aria-current={mode === "batches" ? "page" : undefined} aria-label="Batches" title={collapsed ? "Batches" : undefined}>
+            <Layers3 size={17} aria-hidden="true" />
+            <span>Batches</span>
+          </a>
         </nav>
         {status && <footer className="workspace-status">{status}</footer>}
       </aside>
@@ -61,7 +73,7 @@ export function DesktopShell({ status, settings, children }: { status: ReactNode
             </Button>
             <span>Asset Studio</span>
             <span aria-hidden="true">/</span>
-            <strong>{TITLES[section]}</strong>
+            <strong>{title}</strong>
           </div>
           {settings}
         </header>
