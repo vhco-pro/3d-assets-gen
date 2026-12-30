@@ -179,7 +179,7 @@ function VoiceBatch({ id, jobs, onError, busy, available, runAction, play }: {
                             onChange={() => { setPicked((current) => ({ ...current, [line]: job.id })); }} />
                           {`Choose ${title}`}
                         </label>
-                        <a className="w-fit rounded-md px-2 py-2 text-sm underline" download href={`${audio}?download=1`}>Download {title} WAV</a>
+                        <a className="inline-flex min-h-11 w-fit items-center rounded-md px-2 text-sm underline" download href={`${audio}?download=1`}>Download {title} WAV</a>
                       </div>
                     </>
                   ) : (

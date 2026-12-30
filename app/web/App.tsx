@@ -230,7 +230,7 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
       content = (
         <section data-screen="queue" className="grid gap-4">
           <Card className="p-4"><NotifySwitch n={notifications} /></Card>
-          <a className="w-fit py-2 text-sm underline" href="#voice-batches">Jump to Voice batches</a>
+          <a className="inline-flex min-h-11 w-fit items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
           <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
           <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
         </section>
@@ -276,7 +276,7 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         <main id="batches-main" className="mx-auto grid max-w-3xl gap-5 p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl font-semibold">Batches</h2>
-            <a className="py-2 text-sm underline" href="#voice-batches">Jump to Voice batches</a>
+            <a className="inline-flex min-h-11 items-center text-sm underline" href="#voice-batches">Jump to Voice batches</a>
           </div>
           <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
           <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
