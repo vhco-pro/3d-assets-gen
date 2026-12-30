@@ -1,6 +1,6 @@
 ---
 status: draft
-status_description: "The retention period is open. Implementation requires an accepted spec."
+status_description: "The owner selected seven days after explicit confirmation and requested implementation."
 issue: null
 goal: "Let an Asset Studio user download a generation batch and schedule cleanup only after confirming they have the files."
 covers:
@@ -15,7 +15,7 @@ covers:
 
 ### Owner summary
 
-Asset Studio already groups generations into batches in the Queue. The Library exports selected finished assets as a ZIP. A user who has saved a whole batch still has to delete its server copies job by job. Give the user a batch download and an explicit **I have the files** action, then show the deletion date and allow them to cancel it. Existing batches can use the same flow.
+Asset Studio already groups generations into batches in the Queue. The Library exports selected finished assets as a ZIP. A user who has saved a whole batch still has to delete its server copies job by job. Give the user a batch download and an explicit **I have the files** action, then show the deletion date seven days later and allow them to cancel it. Existing batches can use the same flow.
 
 ComfyUI reconnects after outages and the tracker retries lost jobs and some submission errors. A failed generation can be retried from the Queue. This draft keeps those rules and makes failed jobs visible before the user confirms receipt.
 
@@ -33,7 +33,7 @@ Batch submission and queue grouping are in `app/server/batches.ts` (`createBatch
 - Export all successful assets in the batch using the existing ZIP format and manifest. If the batch exceeds the current ZIP limit, let the user download numbered ZIPs within that limit. If a single asset cannot fit, keep its existing individual download available and list it alongside the ZIPs.
 - On **I have the files**, persist the confirmation and the exact expiry timestamp in SQLite. A repeated request returns the existing deadline. A download alone starts no timer. Show the deadline in local time and offer **Cancel scheduled deletion** until cleanup claims the batch. Require cancellation before retrying or manually deleting an item from a scheduled batch.
 - At startup and during the periodic sweep, claim due batches even when ComfyUI is offline. Close new downloads for a claimed batch and let already-open downloads finish. Remove only files owned by that batch, including generated models, source images, previews, uploads and ComfyUI leftovers. Record enough state to resume cleanup after a crash or file error, and retain the retired batch ID so replaying the original submission cannot generate it again.
-- Add the retention period to the server configuration. Changes apply when the next batch is confirmed. Existing deadlines keep their original timestamps.
+- Use seven days by default. Allow an operator to override the retention period in the server configuration. Changes apply when the next batch is confirmed. Existing deadlines keep their original timestamps.
 
 | Label | Meaning |
 | --- | --- |
@@ -70,16 +70,7 @@ After the focused tests, run `bun run verify` and rebuild the release Docker ima
 
 ## Open Questions
 
-### Q1: How long should a confirmed batch stay available?
-
-**Recommendation:** A. Seven days gives the user a week to spot missing files or recover an accidental confirmation.
-
-| Option | You get | It costs |
-| --- | --- | --- |
-| A. Seven days | One week to recover from a mistaken confirmation | Confirmed files keep using disk space for a week |
-| B. A different number of days | A schedule matched to how quickly files are checked and disk space needs to be reclaimed | A shorter period gives the user less time to recover |
-
-**Why this is yours:** The period sets how soon the app permanently deletes server copies after confirmation.
+None. The owner selected seven days after explicit receipt confirmation.
 
 ## Review Log
 
