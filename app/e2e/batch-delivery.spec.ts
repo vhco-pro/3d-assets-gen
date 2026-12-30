@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, signIn, test } from "./fixtures.ts";
+import { expect, test } from "./fixtures.ts";
 import { startStack, type Stack } from "./harness.ts";
 
 let stack: Stack;
@@ -16,8 +16,11 @@ async function generate(page: Page, prompt: string): Promise<void> {
     data: { kind: "prompt", prompts: [prompt], presets: { faces: 10000, tex: 2048, variants: 1, style: false, seed: null } },
   });
   expect(submitted.status(), await submitted.text()).toBe(201);
-  await signIn(page, stack.url, stack.token);
+  await page.goto(stack.url);
+  await page.getByLabel("Access token").fill(stack.token);
+  await page.getByRole("button", { name: "Sign in" }).click();
   const queueTab = page.getByRole("link", { name: "Queue", exact: true });
+  await expect(queueTab.or(page.getByTestId("queue")).first()).toBeVisible();
   if (await queueTab.isVisible()) await queueTab.click();
   await expect(page.getByTestId("batch").filter({ hasText: prompt })).toContainText("1 of 1 done", { timeout: 60_000 });
 }
