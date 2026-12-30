@@ -8,7 +8,7 @@ import { isUltra } from "../pipeline/presets.ts";
 import { ComfyError, type ComfyClient, type HistoryEntry, type QueueSnapshot } from "./comfy.ts";
 import type { Config } from "./config.ts";
 import { assetDir, completeAsset, MIME, removeComfyFiles, speechAsset, uploadPath } from "./files.ts";
-import { SPEECH_NODE, SPEECH_REVISION } from "../pipeline/speech.ts";
+import { SPEECH_COMFY_LIMIT, SPEECH_NODE, SPEECH_REVISION } from "../pipeline/speech.ts";
 import { deleteJob } from "./assets.ts";
 import { sweepExpiredBatches } from "./retention.ts";
 import type { ComfyState, TrackerView } from "./http.ts";
@@ -293,8 +293,13 @@ export class Tracker implements TrackerView {
   }
 
   private async submitPending(): Promise<void> {
+    let submittedSpeech = this.store.db.query<{ count: number }, []>(
+      "SELECT COUNT(*) AS count FROM jobs WHERE media = 'speech' AND state = 'submitted'",
+    ).get()?.count ?? 0;
     for (const row of this.jobs("state = 'pending' AND cancel_requested = 0 AND (engine = 'trellis' OR media = 'speech')")) {
-      if (row.media === "speech" && !this.speechReady()) continue;
+      const speech = row.media === "speech";
+      if (speech && !this.speechReady()) continue;
+      if (speech && !row.prompt_id && submittedSpeech >= SPEECH_COMFY_LIMIT) continue;
       let job = row;
       if (!job.prompt_id) {
         const attempt = crypto.randomUUID();
@@ -303,18 +308,19 @@ export class Tracker implements TrackerView {
       }
       const promptId = job.prompt_id ?? "";
       if (this.inQueue(promptId) || (await this.comfy.history(promptId))) {
-        this.update(job.id, "pending", "state = 'submitted'");
+        if (this.update(job.id, "pending", "state = 'submitted'") && speech) submittedSpeech += 1;
         continue;
       }
+      if (speech && submittedSpeech >= SPEECH_COMFY_LIMIT) continue;
       if (job.posted_at !== null && this.now() - job.posted_at < POST_WINDOW_MS) continue;
       try {
         if (job.kind === "image") {
           await this.comfy.upload(uploadPath(this.config, job), `${job.id}.${job.upload_ext ?? "png"}`, MIME[job.upload_ext ?? "png"] ?? "image/png");
         }
-        if (job.media === "speech") this.prepareSpeech(job);
+        if (speech) this.prepareSpeech(job);
         if (!this.update(job.id, "pending", "posted_at = ?", [this.now()])) continue;
         await this.comfy.postPrompt(this.graphFor(job), promptId);
-        this.update(job.id, "pending", "state = 'submitted', server_errors = 0");
+        if (this.update(job.id, "pending", "state = 'submitted', server_errors = 0") && speech) submittedSpeech += 1;
       } catch (e) {
         if (!(e instanceof ComfyError)) throw e;
         if (e.kind === "unreachable") return;

@@ -9,7 +9,7 @@ import { DETAILS, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIAN
 import type { Config } from "./config.ts";
 import { jobView, jobWithBatch, unfinishedJobs, type JobRow } from "./jobs.ts";
 import type { Store } from "./store.ts";
-import { SPEECH_DIRECTION_LIMIT, SPEECH_ENGINE, SPEECH_MAX_TAKES, SPEECH_QUEUE_LIMIT, SPEECH_REVISION, SPEECH_TEXT_LIMIT } from "../pipeline/speech.ts";
+import { SPEECH_DIRECTION_LIMIT, SPEECH_ENGINE, SPEECH_MAX_LINES, SPEECH_MAX_TAKES, SPEECH_QUEUE_LIMIT, SPEECH_REVISION, SPEECH_TEXT_LIMIT } from "../pipeline/speech.ts";
 
 const MiB = 1024 * 1024;
 export const JSON_BATCH_LIMIT = MiB;
@@ -254,7 +254,7 @@ function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchC
     return fail(400, `Choose 1 to ${String(SPEECH_MAX_TAKES)} takes.`);
   }
   const total = lines.length * takes;
-  if (total > SPEECH_QUEUE_LIMIT) fail(400, `Choose up to ${String(SPEECH_QUEUE_LIMIT)} total takes per batch.`);
+  if (lines.length > SPEECH_MAX_LINES) fail(400, `Enter up to ${String(SPEECH_MAX_LINES)} dialogue lines per batch.`);
   const { store } = ctx;
   const hash = createHash("sha256").update(JSON.stringify(["speech", legacy ? text : lines, direction, takes])).digest("hex");
   return store.db.transaction((): Response => {

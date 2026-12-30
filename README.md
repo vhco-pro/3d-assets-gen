@@ -85,9 +85,22 @@ Agents with their own download client can use the same authenticated API. Send
 The default is seven days from a matching receipt. Starting a transfer or downloading files alone
 leaves the deadline empty.
 
-## Deploy
+## Voice batches
 
-The **Voice** screen accepts an English dialogue line and a description of its delivery. Choose one to four takes, then play or download the finished WAVs. Voice jobs share the ComfyUI queue. See [the voice runtime setup](scripts/speech/README.md) to enable the node.
+In **Voice**, paste up to ten dialogue lines, one per row. Describe the delivery and generate one to four
+takes per line. In **Voice** or **Batches** (**Queue** on phones), play the finished takes, choose one
+for each line and select **Download WAV ZIP**. The ZIP contains numbered WAVs in script order and a
+manifest with the selected takes. You can still download any finished WAV on its own.
+
+| Endpoint | Use |
+| --- | --- |
+| `POST /api/batches` | Send `{"kind":"speech","lines":["First line","Second line"],"direction":"A quiet warning","takes":2}` with a new UUID in `X-Batch-Id`. |
+| `GET /api/jobs?media=speech&batch=<id>` | Read progress and the one-based `speechLine` and `speechTake` for each job. |
+| `POST /api/batches/<id>/voice-export` | Send `{"jobs":["<job-id>","<job-id>"]}` with one finished take per line to download the ZIP. |
+
+Voice and model jobs share ComfyUI. See [the voice runtime setup](scripts/speech/README.md) to enable the node.
+
+## Deploy
 
 The app runs as a container under Docker Desktop on `win-main`, next to ComfyUI, and is reached through
 `tailscale serve` HTTPS. Releases come from CI: every push to `main` (or to a branch whose PR has the

@@ -4,4 +4,6 @@ export const SPEECH_REVISION = "5ecdb67327fd37bb2e042aab12ff7391903235d3";
 export const SPEECH_TEXT_LIMIT = 300;
 export const SPEECH_DIRECTION_LIMIT = 700;
 export const SPEECH_MAX_TAKES = 4;
-export const SPEECH_QUEUE_LIMIT = 12;
+export const SPEECH_MAX_LINES = 10;
+export const SPEECH_QUEUE_LIMIT = SPEECH_MAX_LINES * SPEECH_MAX_TAKES;
+export const SPEECH_COMFY_LIMIT = 12;

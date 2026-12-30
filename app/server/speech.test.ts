@@ -78,6 +78,34 @@ test("directed speech uses the shared tracker, replays its batch and serves priv
     const legacy = await exportZip(batch, [result.batch.jobs[1]?.id]);
     expect(legacy.status).toBe(200);
     await legacy.arrayBuffer();
+    const queueLines = (count: number) => fetch(`${server.url}/api/batches`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", "x-batch-id": crypto.randomUUID() }),
+      body: JSON.stringify({ kind: "speech", lines: Array<string>(count).fill("Repeat."), direction: "Quiet urgency", takes: 4 }),
+    });
+    expect((await queueLines(11)).status).toBe(400);
+    const largest = await queueLines(10);
+    expect(largest.status).toBe(201);
+    expect((await largest.json() as { batch: { jobs: unknown[] } }).batch.jobs).toHaveLength(40);
+    expect((await queueLines(1)).status).toBe(409);
+    await tracker?.tick();
+    const queued = (await (await fetch(`${server.url}/api/jobs?media=speech`, { headers: authHeaders() })).json()) as { jobs: { state: string }[] };
+    expect(queued.jobs.filter((job) => job.state === "pending")).toHaveLength(28);
+
+    now += 1;
+    const modelId = crypto.randomUUID();
+    const model = await fetch(`${server.url}/api/batches`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", "x-batch-id": modelId }),
+      body: JSON.stringify({
+        kind: "prompt", prompts: ["Wooden cube"], presets: { faces: 5000, tex: 1024, variants: 1, style: false, seed: null },
+      }),
+    });
+    expect(model.status).toBe(201);
+    await tracker?.tick();
+    const modelBatch = await fetch(`${server.url}/api/jobs?batch=${modelId}`, { headers: authHeaders() });
+    expect((await modelBatch.json() as { jobs: { state: string }[] }).jobs[0]?.state).toBe("submitted");
+
     fake.speechAvailable = false;
     now += 10_001;
     await tracker?.tick();

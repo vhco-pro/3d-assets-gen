@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode, type SubmitEvent } from "react";
-import { SPEECH_DIRECTION_LIMIT, SPEECH_MAX_TAKES, SPEECH_QUEUE_LIMIT, SPEECH_TEXT_LIMIT } from "../pipeline/speech.ts";
+import { SPEECH_DIRECTION_LIMIT, SPEECH_MAX_LINES, SPEECH_MAX_TAKES, SPEECH_TEXT_LIMIT } from "../pipeline/speech.ts";
 import { ApiError, downloadVoiceBatch, fetchJobs, jobAction, submitSpeech, type Job } from "./api.ts";
 import { ErrorText, StateBadge } from "./common.tsx";
 import { Button } from "./components/ui/button.tsx";
@@ -31,9 +31,8 @@ function VoiceComposer({ available, onUnauthorised }: VoiceProps): ReactNode {
   const previous = useRef<{ text: string; batch: Draft } | null>(null);
   const client = useQueryClient();
   const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  const total = lines.length * takes;
   const tooLong = lines.findIndex((line) => line.length > SPEECH_TEXT_LIMIT);
-  const canSubmit = available && total > 0 && total <= SPEECH_QUEUE_LIMIT && tooLong < 0 && direction.trim().length > 0;
+  const canSubmit = available && lines.length > 0 && lines.length <= SPEECH_MAX_LINES && tooLong < 0 && direction.trim().length > 0;
   const submission = useMutation({
     mutationFn: submitSpeech,
     onSuccess: () => {
@@ -80,7 +79,7 @@ function VoiceComposer({ available, onUnauthorised }: VoiceProps): ReactNode {
             {submission.isPending ? "Queueing…" : "Generate takes"}
           </Button>
         </div>
-        <p className="text-sm text-muted-foreground">{`${String(total)} of ${String(SPEECH_QUEUE_LIMIT)} takes per batch`}</p>
+        <p className="text-sm text-muted-foreground">{`${String(lines.length)} of ${String(SPEECH_MAX_LINES)} lines · ${String(lines.length * takes)} takes`}</p>
         {!available && <p role="status" className="text-sm text-muted-foreground">Speech generation is currently unavailable.</p>}
         {submission.error && <ErrorText>{submission.error.message}</ErrorText>}
       </form>

@@ -7,7 +7,7 @@ import { completeAsset, speechAsset } from "./files.ts";
 import type { ExtraRoutes } from "./http.ts";
 import { getJob, speechPosition, type JobRow } from "./jobs.ts";
 import { batchRevision, downloadStream, jobsInBatch, readBatch, settled } from "./retention.ts";
-import { SPEECH_QUEUE_LIMIT } from "../pipeline/speech.ts";
+import { SPEECH_MAX_LINES } from "../pipeline/speech.ts";
 import type { Store } from "./store.ts";
 
 export { slugFor } from "./assets.ts";
@@ -214,7 +214,7 @@ async function voiceExport(req: Request, store: Store, config: Config, id: strin
   const body: unknown = await req.json().catch(() => null);
   const ids = typeof body === "object" && body !== null && "jobs" in body ? body.jobs : null;
   const selectionError = () => Response.json({ error: "Choose one take for each line in this batch." }, { status: 400 });
-  if (!Array.isArray(ids) || ids.length === 0 || ids.length > SPEECH_QUEUE_LIMIT) return selectionError();
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > SPEECH_MAX_LINES) return selectionError();
 
   const selected = new Map<number, { job: JobRow; take: number }>();
   for (const jobId of ids as unknown[]) {
