@@ -1,6 +1,7 @@
 ---
-status: draft
-status_description: "Phase 1 scope for review. Voice Batches is live. Structured requests and worker changes await scope acceptance."
+status: in-progress
+branch: feat/structured-voice-controls
+status_description: "The owner accepted Phase 1. Implementation starts from the deployed 0.6.0 release."
 issue: null
 goal: "An authenticated agent can request repeatable, directed VoiceDesign takes in Asset Studio and retrieve verified game-ready WAV files."
 covers:
@@ -92,6 +93,7 @@ None for Phase 1. The Windows worker update, any needed idle ComfyUI restart and
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-30 | R-1 | spec | `75d3311` | inherited | procedural | 3 blocking findings |
 | 2026-12-30 | R-2 | spec | `0bb1b93` | inherited | procedural | clean |
+| 2026-12-30 | R-3 | spec | `0bb1b93` | n/a | n/a | accepted by owner |
 
 ### R-1
 
