@@ -10,14 +10,14 @@ ARG APP_VERSION=dev
 ARG APP_COMMIT=unknown
 RUN bun run build:web \
  && bun app/cli/build-exe.ts --target bun-linux-x64-musl --version "$APP_VERSION" --commit "$APP_COMMIT" --out /out/asset-studio
-# Copy the musl loader and just the libraries resolved by the compiled executable.
+# Distroless links /lib to /usr/lib. Place the musl loader and resolved libraries there.
 RUN mkdir -p /out/data \
  && ldd /out/asset-studio > /tmp/asset-studio.ldd \
  && awk '$1 ~ /^\// {print $1} $3 ~ /^\// {print $3}' /tmp/asset-studio.ldd | sort -u \
-    | while IFS= read -r lib; do install -D "$lib" "/out/libs$lib" || exit 1; done
+    | while IFS= read -r lib; do install -D "$lib" "/out/libs/${lib##*/}" || exit 1; done
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
-COPY --from=build /out/libs/ /
+COPY --from=build /out/libs/ /usr/lib/
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 COPY --from=build /out/asset-studio /usr/local/bin/asset-studio
 USER nonroot:nonroot
