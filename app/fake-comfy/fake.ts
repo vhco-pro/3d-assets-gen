@@ -3,10 +3,10 @@
 // the tests need: delays, rejections, server errors, restarts that drop the queue, lost outputs and
 // version changes. Tests drive it in-process; the Playwright harness drives it through /_control.
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { solidPng, texturedGlb } from "./assets.ts";
-import { SPEECH_NODE } from "../pipeline/speech.ts";
+import { SPEECH_NODE, SPEECH_REVISION } from "../pipeline/speech.ts";
 
 export interface FakeOptions {
   outputDir: string;
@@ -74,6 +74,7 @@ export class FakeComfy {
   /** Report output subfolders the way ComfyUI on Windows does: backslashes, plus an empty camera_info entry. */
   windowsPaths = false;
   speechAvailable = true;
+  speechProtocol = 2;
 
   constructor(private opts: FakeOptions) {
     this.version = opts.version ?? "0.46.2";
@@ -217,8 +218,28 @@ export class FakeComfy {
         if (node.class_type === SPEECH_NODE) {
           const subfolder = `asset-studio/${String(node.inputs.job_id)}`;
           const filename = `${String(node.inputs.attempt_id)}.wav`;
+          const extension = this.speechProtocol === 2 && node.inputs.protocol === 2 ? "voice2" : "json";
+          const requestFile = join(this.opts.inputDir, "asset-studio", `${String(node.inputs.job_id)}.${extension}`);
+          let rate = 24000;
+          try {
+            const request = JSON.parse(readFileSync(requestFile, "utf8")) as {
+              protocol?: number; design?: { sample_rate?: number }; direction?: string;
+            };
+            const structured = extension === "voice2" && request.protocol === 2 && request.design;
+            if (!structured && typeof request.direction !== "string") {
+              error = "The speech worker could not finish this take.";
+              break;
+            }
+            if (structured) rate = structured.sample_rate ?? rate;
+          } catch (failure) {
+            // The browser harness runs the app as another UID. Legacy takes have a fixed sample rate.
+            if (extension !== "json" || (failure as NodeJS.ErrnoException).code !== "EACCES") {
+              error = "The speech worker could not load its request.";
+              break;
+            }
+          }
           mkdirSync(join(this.opts.outputDir, subfolder), { recursive: true });
-          writeFileSync(join(this.opts.outputDir, subfolder, filename), silentWave());
+          writeFileSync(join(this.opts.outputDir, subfolder, filename), silentWave(rate));
           outputs[nodeId] = { audio: [{ filename, subfolder, type: "output" }] };
           continue;
         }
@@ -258,7 +279,8 @@ export class FakeComfy {
 
     if (path === "/asset-studio-fake") return Response.json({ fake: true });
     if (path === `/object_info/${SPEECH_NODE}`) return Response.json(this.speechAvailable ? { [SPEECH_NODE]: {} } : {});
-    if (path === "/asset-studio/voice-ready") return Response.json({ ready: this.speechAvailable });
+    if (path === "/asset-studio/voice-ready") return Response.json(this.speechProtocol === 1 ? { ready: this.speechAvailable }
+      : { ready: this.speechAvailable, protocol: this.speechProtocol, revision: SPEECH_REVISION });
     if (path === "/system_stats") {
       return Response.json({
         system: { os: "fake", comfyui_version: this.version },
@@ -405,8 +427,7 @@ export class FakeComfy {
   }
 }
 
-function silentWave(): Buffer {
-  const rate = 24_000;
+function silentWave(rate: number): Buffer {
   const bytes = Buffer.alloc(44 + rate * 2);
   bytes.write("RIFF", 0);
   bytes.writeUInt32LE(bytes.length - 8, 4);

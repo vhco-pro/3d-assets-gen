@@ -63,6 +63,7 @@ step "shellcheck" shell_checks
 step "actionlint" scripts/ci/actionlint.sh .github/workflows
 step "unit tests" bun test app --path-ignore-patterns='app/e2e/**' --path-ignore-patterns='app/image/**' --path-ignore-patterns='app/memory/**'
 step "workflow tests" workflow_tests
+step "voice worker tests" python3 -B scripts/speech/test_worker.py
 step "phone script tests" bun test ./scripts/phone
 step "shell tests" shell_tests
 step "golden check" bun run golden:check

@@ -8,12 +8,30 @@ import time
 from pathlib import Path
 
 REVISION = "5ecdb67327fd37bb2e042aab12ff7391903235d3"
+STRUCTURED_PROTOCOL = 2
+LANGUAGES = {"Chinese", "English", "Japanese", "Korean", "German", "French", "Russian", "Portuguese", "Spanish", "Italian"}
+TUNING_KEYS = {"temperature", "top_p", "top_k", "repetition_penalty", "max_new_tokens"}
+
+
+def voice_options(job):
+    if "protocol" not in job:
+        return job["direction"], "English", {"max_new_tokens": 384}, 24000
+    if job["protocol"] != STRUCTURED_PROTOCOL:
+        raise ValueError("unsupported speech protocol")
+    design = job["design"]
+    rate = design["sample_rate"]
+    tuning = design["generation_tuning"]
+    if design["mode"] != "design" or design["language"] not in LANGUAGES or rate not in (24000, 48000):
+        raise ValueError("unsupported voice design")
+    if not isinstance(tuning, dict) or set(tuning) - TUNING_KEYS:
+        raise ValueError("invalid generation settings")
+    return design["compiled_instruct"], design["language"], tuning, rate
 
 
 def generate(job_path, model_path, output, device):
     job = json.loads(job_path.read_text(encoding="utf-8"))
     text = job["text"]
-    direction = job["direction"]
+    direction, language, tuning, output_rate = voice_options(job)
     seed = job["seed"]
     if job["revision"] != REVISION or (model_path / "revision.txt").read_text().strip() != REVISION:
         raise ValueError("the installed checkpoint revision differs from the job")
@@ -43,12 +61,16 @@ def generate(job_path, model_path, output, device):
     loaded = time.monotonic()
     torch.manual_seed(seed)
     waves, rate = model.generate_voice_design(
-        text=text, language="English", instruct=direction, max_new_tokens=384
+        text=text, language=language, instruct=direction, **tuning
     )
     wave = waves[0]
     peak = float(abs(wave).max()) if wave.size else 0
     if wave.ndim != 1 or rate != 24000 or not 0 < peak < float("inf"):
         raise ValueError("invalid model output")
+    if output_rate != rate:
+        from torchaudio.functional import resample
+        wave = resample(torch.from_numpy(wave), rate, output_rate).numpy()
+        rate = output_rate
     temporary = output.with_suffix(".pending")
     try:
         soundfile.write(temporary, wave, rate, format="WAV", subtype="PCM_24")

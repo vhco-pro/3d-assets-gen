@@ -7,3 +7,4 @@ export const SPEECH_MAX_TAKES = 4;
 export const SPEECH_MAX_LINES = 10;
 export const SPEECH_QUEUE_LIMIT = SPEECH_MAX_LINES * SPEECH_MAX_TAKES;
 export const SPEECH_COMFY_LIMIT = 12;
+export const STRUCTURED_SPEECH_PROTOCOL = 2;

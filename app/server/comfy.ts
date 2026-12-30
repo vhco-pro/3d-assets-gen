@@ -1,6 +1,7 @@
 // Typed client for the parts of the ComfyUI HTTP API the tracker uses. Every call has a timeout, and
 // failures are typed as unreachable (connection or timeout), server (5xx or unparsable) or rejected (4xx).
 import { readFileSync } from "node:fs";
+import { SPEECH_REVISION, STRUCTURED_SPEECH_PROTOCOL } from "../pipeline/speech.ts";
 
 export type ComfyErrorKind = "unreachable" | "server" | "rejected";
 
@@ -116,10 +117,12 @@ export class ComfyClient {
     return isRecord(body) && isRecord(body[name]);
   }
 
-  async voiceReady(node: string): Promise<boolean> {
-    if (!(await this.hasNode(node))) return false;
+  async voiceProtocol(node: string): Promise<number> {
+    if (!(await this.hasNode(node))) return 0;
     const body = await this.json("/asset-studio/voice-ready");
-    return isRecord(body) && body.ready === true;
+    if (!isRecord(body) || body.ready !== true) return 0;
+    if (body.protocol === undefined) return 1;
+    return body.protocol === STRUCTURED_SPEECH_PROTOCOL && body.revision === SPEECH_REVISION ? STRUCTURED_SPEECH_PROTOCOL : 0;
   }
 
   async queue(): Promise<QueueSnapshot> {

@@ -1,5 +1,7 @@
 // Job rows, their API view, listing, cancel requests and retries.
 import type { Config } from "./config.ts";
+import type { VoiceDesignSettings } from "./voice-design.ts";
+import { readVoiceWaveMetadata } from "./voice-wave.ts";
 import type { Store } from "./store.ts";
 import { SPEECH_QUEUE_LIMIT } from "../pipeline/speech.ts";
 
@@ -19,6 +21,7 @@ export interface JobRow {
   speech_revision?: string | null;
   speech_lines?: number | null;
   speech_takes?: number | null;
+  speech_design?: string | null;
   shared_style: string | null;
   queued_at: number | null;
   faces: number;
@@ -74,11 +77,19 @@ export interface JobView {
   speechLine?: number;
   speechTake?: number;
   speechLines?: number;
+  mode?: "design";
+  compiled_instruct?: string;
+  language?: string;
+  generation_tuning?: Record<string, number>;
+  checkpoint_revision?: string;
+  sample_rate?: number | null;
+  duration_sec?: number | null;
 }
 
 export const jobWithBatch = `SELECT j.*, b.delete_at AS batch_delete_at,
   CASE WHEN j.media = 'speech' THEN json_extract(b.presets, '$.speech.lines') END AS speech_lines,
-  CASE WHEN j.media = 'speech' THEN json_extract(b.presets, '$.speech.takes') END AS speech_takes
+  CASE WHEN j.media = 'speech' THEN json_extract(b.presets, '$.speech.takes') END AS speech_takes,
+  CASE WHEN j.media = 'speech' THEN json_extract(b.presets, '$.speech.design') END AS speech_design
   FROM jobs j JOIN batches b ON b.id = j.batch_id`;
 
 export function speechPosition(row: JobRow): { speechLine: number; speechTake: number; speechLines: number } {
@@ -90,7 +101,13 @@ export function speechPosition(row: JobRow): { speechLine: number; speechTake: n
   };
 }
 
-export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = false): JobView {
+export function speechDesign(row: JobRow): VoiceDesignSettings | null {
+  return row.speech_design ? JSON.parse(row.speech_design) as VoiceDesignSettings : null;
+}
+
+export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady: boolean, config: Config): JobView {
+  const design = speechDesign(row);
+  const wave = design && row.state === "done" ? readVoiceWaveMetadata(config, row.id) : null;
   return {
     id: row.id,
     batchId: row.batch_id,
@@ -112,7 +129,10 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = fals
     queuedAt: row.queued_at ?? row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
-    ...(row.media === "speech" ? { direction: row.speech_direction ?? "", modelRevision: row.speech_revision ?? "", ...speechPosition(row) } : {}),
+    ...(row.media === "speech" ? { direction: design?.compiled_instruct ?? row.speech_direction ?? "", modelRevision: row.speech_revision ?? "", ...speechPosition(row) } : {}),
+    ...(design ? {
+      ...design, checkpoint_revision: row.speech_revision ?? "", sample_rate: wave?.sample_rate ?? null, duration_sec: wave?.duration_sec ?? null,
+    } : {}),
     sharedStyle: row.shared_style,
     sourceReady,
   };
@@ -120,7 +140,7 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = fals
 
 export type QueueLookup = (promptId: string | null) => QueueInfo | null;
 
-export function listJobs(store: Store, filter: { state?: string | null; batch?: string | null; media?: "model" | "speech" }, queue: QueueLookup, ready: (row: JobRow) => boolean = () => false): JobView[] {
+export function listJobs(store: Store, config: Config, filter: { state?: string | null; batch?: string | null; media?: "model" | "speech" }, queue: QueueLookup, ready: (row: JobRow) => boolean = () => false): JobView[] {
   const where = ["b.purging = 0", "j.media = ?"];
   const args: string[] = [filter.media ?? "model"];
   if (filter.state) {
@@ -133,7 +153,7 @@ export function listJobs(store: Store, filter: { state?: string | null; batch?: 
   }
   const sql = `${jobWithBatch} WHERE ${where.join(" AND ")}
     ORDER BY b.created_at DESC, b.id DESC, j.position ASC`;
-  return (store.db.query(sql).all(...args) as JobRow[]).map((r) => jobView(r, r.state === "submitted" ? queue(r.prompt_id) : null, ready(r)));
+  return (store.db.query(sql).all(...args) as JobRow[]).map((r) => jobView(r, r.state === "submitted" ? queue(r.prompt_id) : null, ready(r), config));
 }
 
 export function unfinishedJobs(store: Store, media: "model" | "speech"): number {

@@ -42,7 +42,10 @@ export async function speechAudio(store: Store, config: Config, id: string, rang
   const size = file.size;
   const headers = new Headers({ "content-type": "audio/wav", "cache-control": "private, no-store", "accept-ranges": "bytes" });
   if (download) headers.set("content-disposition", `attachment; filename="voice-${id.slice(0, 8)}.wav"`);
-  if (range === null) return new Response(file, { headers });
+  if (range === null) {
+    headers.set("content-length", String(size));
+    return new Response(downloadStream(store, [job.batch_id], file.stream()), { headers });
+  }
   const match = /^bytes=(\d*)-(\d*)$/.exec(range);
   const first = match?.[1] ?? "";
   const last = match?.[2] ?? "";
@@ -53,7 +56,8 @@ export async function speechAudio(store: Store, config: Config, id: string, rang
     return new Response(null, { status: 416, headers });
   }
   headers.set("content-range", `bytes ${String(start)}-${String(end)}/${String(size)}`);
-  return new Response(file.slice(start, end + 1), { status: 206, headers });
+  headers.set("content-length", String(end - start + 1));
+  return new Response(downloadStream(store, [job.batch_id], file.slice(start, end + 1).stream()), { status: 206, headers });
 }
 
 /** Deletes a finished, failed or cancelled job; its files go after the row, and anything left is swept later. */

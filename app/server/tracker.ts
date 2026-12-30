@@ -8,11 +8,12 @@ import { isUltra } from "../pipeline/presets.ts";
 import { ComfyError, type ComfyClient, type HistoryEntry, type QueueSnapshot } from "./comfy.ts";
 import type { Config } from "./config.ts";
 import { assetDir, completeAsset, MIME, removeComfyFiles, speechAsset, uploadPath } from "./files.ts";
-import { SPEECH_COMFY_LIMIT, SPEECH_NODE, SPEECH_REVISION } from "../pipeline/speech.ts";
+import { SPEECH_COMFY_LIMIT, SPEECH_NODE, SPEECH_REVISION, STRUCTURED_SPEECH_PROTOCOL } from "../pipeline/speech.ts";
 import { deleteJob } from "./assets.ts";
 import { sweepExpiredBatches } from "./retention.ts";
 import type { ComfyState, TrackerView } from "./http.ts";
-import type { JobRow, QueueInfo } from "./jobs.ts";
+import { jobWithBatch, speechDesign, type JobRow, type QueueInfo } from "./jobs.ts";
+import { measureVoiceWave, VOICE_METADATA_FILE } from "./voice-wave.ts";
 import type { Store } from "./store.ts";
 
 export const MIN_COMFY_VERSION = [0, 46, 2] as const;
@@ -65,7 +66,7 @@ export class Tracker implements TrackerView {
   private readonly onDone: ((job: JobRow) => void) | undefined;
   private state: ComfyState = "offline";
   private version: string | null = null;
-  private voiceNode = false;
+  private voiceProtocol = 0;
   private voiceProbeAt = Number.NEGATIVE_INFINITY;
   private snapshot: QueueSnapshot | null = null;
   private backoffMs = 0;
@@ -88,7 +89,11 @@ export class Tracker implements TrackerView {
   }
 
   speechReady(): boolean {
-    return this.state === "reachable" && this.voiceNode;
+    return this.state === "reachable" && this.voiceProtocol > 0;
+  }
+
+  structuredSpeechReady(): boolean {
+    return this.state === "reachable" && this.voiceProtocol === STRUCTURED_SPEECH_PROTOCOL;
   }
 
   /**
@@ -111,7 +116,7 @@ export class Tracker implements TrackerView {
   /** Records each running prompt job's thumbnail size; called on every tick. */
   private watchThumbnails(): void {
     const live = new Set<string>();
-    for (const job of this.jobs("state = 'submitted' AND media = 'model' AND kind = 'prompt' AND prompt_id IS NOT NULL")) {
+    for (const job of this.jobs("state = 'submitted' AND j.media = 'model' AND j.kind = 'prompt' AND prompt_id IS NOT NULL")) {
       live.add(job.id);
       const dir = join(this.config.comfyOutputDir, job.id, job.prompt_id ?? "");
       const name = existsSync(dir) ? readdirSync(dir).filter((n) => /^thumb_\d+_\.png$/.test(n)).sort()[0] : undefined;
@@ -186,8 +191,8 @@ export class Tracker implements TrackerView {
       this.snapshot = await this.comfy.queue();
       if (this.now() >= this.voiceProbeAt) {
         this.voiceProbeAt = this.now() + 10_000;
-        this.voiceNode = await this.comfy.voiceReady(SPEECH_NODE).catch((error: unknown) => {
-          if (error instanceof ComfyError) return false;
+        this.voiceProtocol = await this.comfy.voiceProtocol(SPEECH_NODE).catch((error: unknown) => {
+          if (error instanceof ComfyError) return 0;
           throw error;
         });
       }
@@ -210,14 +215,14 @@ export class Tracker implements TrackerView {
 
   private wentOffline(): void {
     this.state = "offline";
-    this.voiceNode = false;
+    this.voiceProtocol = 0;
     this.voiceProbeAt = Number.NEGATIVE_INFINITY;
     this.backoffMs = Math.min(this.backoffMs ? this.backoffMs * 2 : TICK_MS, 60_000);
     this.nextAttemptAt = this.now() + this.backoffMs;
   }
 
   private jobs(where: string, ...args: (string | number)[]): JobRow[] {
-    return this.store.db.query(`SELECT * FROM jobs WHERE ${where} ORDER BY created_at, position`).all(...args) as JobRow[];
+    return this.store.db.query(`${jobWithBatch} WHERE ${where} ORDER BY j.created_at, j.position`).all(...args) as JobRow[];
   }
 
   private inQueue(promptId: string): boolean {
@@ -296,9 +301,10 @@ export class Tracker implements TrackerView {
     let submittedSpeech = this.store.db.query<{ count: number }, []>(
       "SELECT COUNT(*) AS count FROM jobs WHERE media = 'speech' AND state = 'submitted'",
     ).get()?.count ?? 0;
-    for (const row of this.jobs("state = 'pending' AND cancel_requested = 0 AND (engine = 'trellis' OR media = 'speech')")) {
+    for (const row of this.jobs("state = 'pending' AND cancel_requested = 0 AND (engine = 'trellis' OR j.media = 'speech')")) {
       const speech = row.media === "speech";
       if (speech && !this.speechReady()) continue;
+      if (row.speech_design && !this.structuredSpeechReady()) continue;
       if (speech && !row.prompt_id && submittedSpeech >= SPEECH_COMFY_LIMIT) continue;
       let job = row;
       if (!job.prompt_id) {
@@ -337,7 +343,8 @@ export class Tracker implements TrackerView {
 
   private graphFor(job: JobRow): Record<string, unknown> {
     if (job.media === "speech") {
-      return { "1": { class_type: SPEECH_NODE, inputs: { job_id: job.id, attempt_id: job.prompt_id } } };
+      const protocol = job.speech_design ? { protocol: STRUCTURED_SPEECH_PROTOCOL } : {};
+      return { "1": { class_type: SPEECH_NODE, inputs: { job_id: job.id, attempt_id: job.prompt_id, ...protocol } } };
     }
     const common = { seed: job.seed, faces: job.faces, tex: job.tex ?? 2048 };
     const input: JobGraphInput = job.kind === "prompt"
@@ -347,16 +354,15 @@ export class Tracker implements TrackerView {
   }
 
   private prepareSpeech(job: JobRow): void {
-    const file = join(this.config.comfyInputDir, `${job.id}.json`);
-    if (existsSync(file)) return;
+    const design = speechDesign(job);
+    // Keep the structured envelope separate so a rolled-back app cannot reuse it as a legacy request.
+    const file = join(this.config.comfyInputDir, `${job.id}.${design ? "voice2" : "json"}`);
     const stage = `${file}.tmp`;
     try {
       mkdirSync(this.config.comfyInputDir, { recursive: true });
+      const envelope = design ? { protocol: STRUCTURED_SPEECH_PROTOCOL, design } : { direction: job.speech_direction };
       writeFileSync(stage, JSON.stringify({
-        text: job.prompt,
-        direction: job.speech_direction,
-        seed: job.seed,
-        revision: job.speech_revision ?? SPEECH_REVISION,
+        ...envelope, text: job.prompt, seed: job.seed, revision: job.speech_revision ?? SPEECH_REVISION,
       }), { mode: 0o600 });
       renameSync(stage, file);
     } catch {
@@ -417,7 +423,10 @@ export class Tracker implements TrackerView {
   private async collect(job: JobRow, entry: HistoryEntry): Promise<void> {
     const finalDir = assetDir(this.config, job.id);
     const speech = job.media === "speech";
-    if (speech ? !existsSync(speechAsset(this.config, job.id)) : !completeAsset(this.config, job.id)) {
+    const design = speechDesign(job);
+    const completeWave = speech && existsSync(speechAsset(this.config, job.id))
+      && (!design || existsSync(join(finalDir, VOICE_METADATA_FILE)));
+    if (speech ? !completeWave : !completeAsset(this.config, job.id)) {
       rmSync(finalDir, { recursive: true, force: true });
       const assets = join(this.config.dataDir, "assets");
       mkdirSync(assets, { recursive: true });
@@ -440,6 +449,13 @@ export class Tracker implements TrackerView {
         const bytes = await this.comfy.view(file);
         if (!bytes || (speech && !speechWave(bytes))) throw new OutputsMissing(`ComfyUI no longer has a complete ${name}`);
         writeFileSync(join(work, name), bytes);
+        if (design) {
+          const metadata = measureVoiceWave(bytes);
+          if (!metadata || metadata.sample_rate !== design.sample_rate) {
+            throw new OutputsMissing("ComfyUI returned a WAV that does not match the requested sample rate or PCM format.");
+          }
+          writeFileSync(join(work, VOICE_METADATA_FILE), JSON.stringify(metadata), { mode: 0o600 });
+        }
         if (first) {
           first = false;
           this.faults.afterFirstFile?.();

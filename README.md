@@ -102,6 +102,41 @@ manifest with the selected takes. You can still download any finished WAV on its
 
 Voice and model jobs share ComfyUI. See [the voice runtime setup](scripts/speech/README.md) to enable the node.
 
+### Structured VoiceDesign API
+
+On token-based deployments, send `Authorization: Bearer <token>` and the same `X-Batch-Id` used for
+legacy batch replay. `GET /api/health` lists ready `speechModes` and verified pinned
+`speechCheckpoints`. A true `structuredSpeech` indicates that the worker accepts the structured
+protocol. The existing `text` or `lines` with `direction` still works.
+
+```json
+{
+  "kind": "speech",
+  "mode": "design",
+  "lines": ["The lantern is lit.", "We can head back now."],
+  "takes": 2,
+  "language": "English",
+  "voice_identity": {"timbre": "warm baritone"},
+  "delivery_and_intonation": {"emotion": "relieved", "pace": "conversational"},
+  "generation_tuning": {"seed": 314, "temperature": 0.9, "top_p": 1, "top_k": 50},
+  "output": {"sample_rate": 48000}
+}
+```
+
+Structured requests remove bracketed and parenthetical stage directions from the spoken line. Use
+`direction` as a fallback if the identity and delivery groups are empty. Language defaults to English.
+Use seed `-1` for a new random seed or pass an unsigned 32-bit seed to repeat the sequence of takes.
+The sample rate is 24000 by default. Request 48000 for a 48 kHz mono PCM WAV.
+
+Job responses include `mode`, `compiled_instruct`, `language`, `generation_tuning`, the resolved
+`seed`, and `checkpoint_revision`. After collection, `sample_rate` and `duration_sec` describe the
+saved file. If the structured worker is unavailable, the server refuses new structured requests
+and holds queued structured jobs for that worker.
+
+Agents can run the same `scripts/download-batch.py` command for voice batches. The transfer lists
+finished takes under unique line and take filenames. A matching receipt returns
+`{"verified":true,"deleteAt":null}` and keeps the WAVs available in Asset Studio.
+
 ## Deploy
 
 The app runs as a container under Docker Desktop on `win-main`, next to ComfyUI, and is reached through

@@ -11,6 +11,7 @@ from aiohttp import web
 from server import PromptServer
 
 from .windows_job import WorkerJob
+from .worker import REVISION, STRUCTURED_PROTOCOL
 
 JOB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ROOT = Path(os.environ.get("LOCALAPPDATA", "")) / "AssetStudioSpeech"
@@ -21,8 +22,13 @@ TIMEOUT_SECONDS = 270
 
 
 def runtime_ready():
+    try:
+        revision = (MODEL / "revision.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
     return (
         os.name == "nt"
+        and revision == REVISION
         and PYTHON.is_file()
         and (ROOT / "runtime-ready").is_file()
         and (MODEL / "model.safetensors").is_file()
@@ -32,7 +38,7 @@ def runtime_ready():
 
 @PromptServer.instance.routes.get("/asset-studio/voice-ready")
 async def voice_ready(_request):
-    return web.json_response({"ready": runtime_ready()})
+    return web.json_response({"ready": runtime_ready(), "protocol": STRUCTURED_PROTOCOL, "revision": REVISION})
 
 
 def run_worker(request, output):
@@ -65,18 +71,23 @@ class AssetStudioVoiceDesign:
         return {"required": {
             "job_id": ("STRING", {"default": ""}),
             "attempt_id": ("STRING", {"default": ""}),
+        }, "optional": {
+            "protocol": ("INT", {"default": 1, "min": 1, "max": STRUCTURED_PROTOCOL}),
         }}
 
     @classmethod
     def IS_CHANGED(cls, **_inputs):
         return float("nan")
 
-    def synthesize(self, job_id, attempt_id):
+    def synthesize(self, job_id, attempt_id, protocol=1):
         if not JOB_ID.fullmatch(job_id) or not JOB_ID.fullmatch(attempt_id):
             raise ValueError("Invalid voice job identifier.")
         if not runtime_ready():
             raise RuntimeError("The Asset Studio speech runtime is unavailable.")
-        request = Path(folder_paths.get_input_directory()) / "asset-studio" / f"{job_id}.json"
+        if protocol not in (1, STRUCTURED_PROTOCOL):
+            raise ValueError("Unsupported voice request protocol.")
+        suffix = "voice2" if protocol == STRUCTURED_PROTOCOL else "json"
+        request = Path(folder_paths.get_input_directory()) / "asset-studio" / f"{job_id}.{suffix}"
         subfolder = f"asset-studio/{job_id}"
         output = Path(folder_paths.get_output_directory()) / subfolder / f"{attempt_id}.wav"
         output.parent.mkdir(parents=True, exist_ok=True)
