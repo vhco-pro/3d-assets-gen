@@ -72,11 +72,12 @@ export function BatchDelivery({ id, deleteAt }: { id: string; deleteAt: string |
   return (
     <div className="grid gap-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        {canVerify && !deleteAt ? (
+        {canVerify && !deleteAt && (
           <Button type="button" size="sm" disabled={busy} onClick={() => { void perform(save); }}>Save batch and verify</Button>
-        ) : (
-          <Button type="button" size="sm" disabled={busy} onClick={() => { void perform(async () => { setParts(await batchDownloadParts(id)); }); }}>Download batch</Button>
         )}
+        <Button type="button" size="sm" disabled={busy} onClick={() => { void perform(async () => { setParts(await batchDownloadParts(id)); }); }}>
+          {canVerify && !deleteAt ? "Download without verification" : "Download batch"}
+        </Button>
         {deleteAt && (
           <>
             <span role="status">Server copies scheduled for deletion <time dateTime={deleteAt}>{new Date(deleteAt).toLocaleString()}</time>.</span>

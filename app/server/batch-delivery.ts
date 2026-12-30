@@ -5,6 +5,7 @@ import { batchRevision, holdBatchFiles, jobsInBatch, readBatch, settled } from "
 import type { Store } from "./store.ts";
 
 const DAY_MS = 86_400_000;
+const REPLAY_MS = 10 * 60_000;
 
 interface Transfer {
   batchId: string;
@@ -30,8 +31,13 @@ export function batchDelivery(config: Config, now: () => number) {
     if (!batch || batch.purging) return Response.json({ error: "No such batch." }, { status: 404 });
 
     if (action === "receipt" && req.method === "DELETE") {
-      store.db.run("UPDATE batches SET verified_at = NULL, delete_at = NULL, receipt_version = receipt_version + 1 WHERE id = ? AND purging = 0 AND delete_at IS NOT NULL", [batchId]);
+      const cancelled = store.db.run("UPDATE batches SET verified_at = NULL, delete_at = NULL, receipt_version = receipt_version + 1 WHERE id = ? AND purging = 0 AND delete_at IS NOT NULL", [batchId]);
       if (readBatch(store, batchId)?.purging) return conflict("Batch cleanup has already started.");
+      if (cancelled.changes) {
+        for (const [id, transfer] of transfers) {
+          if (transfer.batchId === batchId) transfers.delete(id);
+        }
+      }
       return new Response(null, { status: 204 });
     }
 
@@ -100,7 +106,7 @@ export function batchDelivery(config: Config, now: () => number) {
       if (body.files.length !== transfer.checksums.size || [...transfer.checksums].some(([name, hash]) => reported.get(name) !== hash)) {
         return conflict("Saved files could not be verified. Keep the server copy and download the batch again.");
       }
-      return store.db.transaction(() => {
+      const receipt = store.db.transaction(() => {
         const current = readBatch(store, batchId);
         const jobs = jobsInBatch(store, batchId);
         if (!current || current.purging || !settled(jobs) || transfer.revision !== batchRevision(current, jobs)) {
@@ -111,6 +117,8 @@ export function batchDelivery(config: Config, now: () => number) {
         if (current.delete_at === null) store.db.run("UPDATE batches SET verified_at = ?, delete_at = ? WHERE id = ?", [time, deleteAt, batchId]);
         return Response.json({ deleteAt: new Date(deleteAt).toISOString() });
       }).immediate();
+      if (receipt.ok) transfer.expires = Math.min(transfer.expires, now() + REPLAY_MS);
+      return receipt;
     }
     return null;
   };

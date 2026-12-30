@@ -139,7 +139,8 @@ export class Tracker implements TrackerView {
         });
     }, TICK_MS);
     this.sweepTimer = setInterval(() => {
-      if (!this.inFlight) this.sweep();
+      if (this.inFlight) sweepExpiredBatches(this.store, this.config, this.now());
+      else this.sweep();
     }, SWEEP_MS);
   }
 

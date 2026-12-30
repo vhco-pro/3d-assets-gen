@@ -549,7 +549,7 @@ function JobRow({ job, est, now, onAction }: { job: Job; est: Estimates; now: nu
         {job.error && <ErrorText live={false}>{job.error}</ErrorText>}
         <div className="flex flex-wrap gap-1.5">
           {unfinished && <Button type="button" size="sm" onClick={() => { onAction(() => jobAction(job.id, "cancel")); }}>Cancel</Button>}
-          {(job.state === "failed" || job.state === "cancelled") && (
+          {(job.state === "failed" || job.state === "cancelled") && job.batchDeleteAt == null && (
             <>
               <Button type="button" size="sm" onClick={() => { onAction(() => jobAction(job.id, "retry")); }}>Retry</Button>
               <Button type="button" size="sm" variant="delete" onClick={() => { onAction(() => deleteJob(job.id)); }}>Delete</Button>
