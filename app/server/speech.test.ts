@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { FakeComfy } from "../fake-comfy/fake.ts";
 import { ComfyClient } from "./comfy.ts";
+import { assetRoutes } from "./export.ts";
 import { createServer } from "./http.ts";
 import { authHeaders, testDirs } from "./testkit.ts";
 import { Tracker } from "./tracker.ts";
@@ -16,6 +17,7 @@ test("directed speech uses the shared tracker, replays its batch and serves priv
   let now = Date.now();
   let tracker: Tracker | undefined;
   const server = createServer(config, {
+    routes: assetRoutes(config),
     tracker: (store) => (tracker = new Tracker({ store, config, comfy: new ComfyClient(fake.url), now: () => now })),
   });
   try {
@@ -47,6 +49,35 @@ test("directed speech uses the shared tracker, replays its batch and serves priv
     const range = await fetch(wav, { headers: authHeaders({ range: "bytes=0-11" }) });
     expect(range.status).toBe(206);
     expect(new TextDecoder().decode(await range.arrayBuffer())).toMatch(/^RIFF....WAVE$/s);
+    const multiId = crypto.randomUUID();
+    const multi = await fetch(`${server.url}/api/batches`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", "x-batch-id": multiId }),
+      body: JSON.stringify({ kind: "speech", lines: ["Repeat.", "Repeat."], direction: "Quiet urgency", takes: 2 }),
+    });
+    expect(multi.status).toBe(201);
+    const multiJobs = (await multi.json() as { batch: { jobs: { id: string; speechLine: number; speechTake: number }[] } }).batch.jobs;
+    expect(multiJobs.map(({ speechLine, speechTake }) => [speechLine, speechTake])).toEqual([[1, 1], [1, 2], [2, 1], [2, 2]]);
+    const exportZip = (id: string, ids: (string | undefined)[]) => fetch(`${server.url}/api/batches/${id}/voice-export`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify({ jobs: ids }),
+    });
+    expect((await exportZip(multiId, [multiJobs[0]?.id, multiJobs[2]?.id])).status).toBe(409);
+    for (let index = 0; index < 24; index++) {
+      await tracker?.tick();
+      await Bun.sleep(30);
+    }
+    expect((await exportZip(multiId, [multiJobs[0]?.id])).status).toBe(400);
+    expect((await exportZip(multiId, [multiJobs[0]?.id, multiJobs[1]?.id])).status).toBe(400);
+    expect((await exportZip(multiId, [result.batch.jobs[0]?.id, multiJobs[2]?.id])).status).toBe(400);
+    const archive = await exportZip(multiId, [multiJobs[2]?.id, multiJobs[1]?.id]);
+    expect(archive.status).toBe(200);
+    expect(archive.headers.get("content-type")).toBe("application/zip");
+    await archive.arrayBuffer();
+    const legacy = await exportZip(batch, [result.batch.jobs[1]?.id]);
+    expect(legacy.status).toBe(200);
+    await legacy.arrayBuffer();
     fake.speechAvailable = false;
     now += 10_001;
     await tracker?.tick();

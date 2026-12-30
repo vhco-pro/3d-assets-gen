@@ -31,6 +31,9 @@ export interface Job {
   sharedStyle: string | null;
   sourceReady: boolean;
   direction?: string;
+  speechLine?: number;
+  speechTake?: number;
+  speechLines?: number;
 }
 
 export interface Health {
@@ -78,13 +81,29 @@ export async function fetchJobs(signal?: AbortSignal, media: "model" | "speech" 
   return body.jobs.map(parseJob);
 }
 
-export async function submitSpeech(batch: { id: string; text: string; direction: string; takes: number }): Promise<void> {
+export async function submitSpeech(batch: { id: string; lines: string[]; direction: string; takes: number }): Promise<void> {
   const { id, ...fields } = batch;
   await call("/api/batches", {
     method: "POST",
     headers: { "content-type": "application/json", "x-batch-id": id },
     body: JSON.stringify({ kind: "speech", ...fields }),
   });
+}
+
+export async function downloadVoiceBatch({ id, jobs }: { id: string; jobs: string[] }): Promise<void> {
+  const res = await call(`/api/batches/${id}/voice-export`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jobs }),
+  });
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `voice-${id.slice(0, 8)}.zip`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
 }
 
 export async function fetchSession(signal?: AbortSignal): Promise<boolean> {

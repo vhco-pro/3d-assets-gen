@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import { DETAILS, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIANTS, planJobs, TEXTURES, ULTRA_MESSAGE, validPairing, type Presets } from "../pipeline/presets.ts";
 import type { Config } from "./config.ts";
-import { jobView, unfinishedJobs, type JobRow } from "./jobs.ts";
+import { jobView, jobWithBatch, unfinishedJobs, type JobRow } from "./jobs.ts";
 import type { Store } from "./store.ts";
 import { SPEECH_DIRECTION_LIMIT, SPEECH_ENGINE, SPEECH_MAX_TAKES, SPEECH_QUEUE_LIMIT, SPEECH_REVISION, SPEECH_TEXT_LIMIT } from "../pipeline/speech.ts";
 
@@ -230,7 +230,7 @@ function existingBatch(store: Store, id: string): { hash: string } | null {
 }
 
 function batchJobs(store: Store, id: string): ReturnType<typeof jobView>[] {
-  const rows = store.db.query("SELECT * FROM jobs WHERE batch_id = ? ORDER BY position").all(id) as JobRow[];
+  const rows = store.db.query(`${jobWithBatch} WHERE j.batch_id = ? ORDER BY j.position`).all(id) as JobRow[];
   return rows.map((r) => jobView(r, null));
 }
 
@@ -240,8 +240,12 @@ function json(status: number, body: unknown): Response {
 
 function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchContext): Response {
   const { text, direction, takes } = raw;
-  if (typeof text !== "string" || !text.trim() || text.length > SPEECH_TEXT_LIMIT) {
-    return fail(400, `Enter dialogue of up to ${String(SPEECH_TEXT_LIMIT)} characters.`);
+  const legacy = raw.lines === undefined;
+  const lines: unknown[] = legacy ? [text] : Array.isArray(raw.lines) ? raw.lines as unknown[] : [];
+  if (lines.length === 0 || !lines.every((line): line is string => (
+    typeof line === "string" && line.trim().length > 0 && line.length <= SPEECH_TEXT_LIMIT && (legacy || !/[\r\n]/.test(line))
+  ))) {
+    return fail(400, `Enter dialogue of up to ${String(SPEECH_TEXT_LIMIT)} characters per line.`);
   }
   if (typeof direction !== "string" || !direction.trim() || direction.length > SPEECH_DIRECTION_LIMIT) {
     return fail(400, `Describe the voice in up to ${String(SPEECH_DIRECTION_LIMIT)} characters.`);
@@ -249,8 +253,10 @@ function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchC
   if (typeof takes !== "number" || !Number.isInteger(takes) || takes < 1 || takes > SPEECH_MAX_TAKES) {
     return fail(400, `Choose 1 to ${String(SPEECH_MAX_TAKES)} takes.`);
   }
+  const total = lines.length * takes;
+  if (total > SPEECH_QUEUE_LIMIT) fail(400, `Choose up to ${String(SPEECH_QUEUE_LIMIT)} total takes per batch.`);
   const { store } = ctx;
-  const hash = createHash("sha256").update(JSON.stringify(["speech", text, direction, takes])).digest("hex");
+  const hash = createHash("sha256").update(JSON.stringify(["speech", legacy ? text : lines, direction, takes])).digest("hex");
   return store.db.transaction((): Response => {
     const previous = existingBatch(store, id);
     if (previous) {
@@ -258,16 +264,20 @@ function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchC
       return json(200, { batch: { id, jobs: batchJobs(store, id) } });
     }
     if (!ctx.speechReady) fail(503, "Speech generation is currently unavailable.");
-    if (unfinishedJobs(store, "speech") + takes > SPEECH_QUEUE_LIMIT) fail(409, "Wait for some voice takes to finish before adding more.");
+    if (unfinishedJobs(store, "speech") + total > SPEECH_QUEUE_LIMIT) fail(409, "Wait for some voice takes to finish before adding more.");
     const now = ctx.now();
-    const seed = (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % (2 ** 32 - SPEECH_MAX_TAKES);
-    store.db.run("INSERT INTO batches (id, kind, presets, hash, created_at, media) VALUES (?, 'prompt', '{}', ?, ?, 'speech')", [id, hash, now]);
+    const seed = (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % (2 ** 32 - total);
+    const presets = JSON.stringify({ speech: { lines: lines.length, takes } });
+    store.db.run("INSERT INTO batches (id, kind, presets, hash, created_at, media) VALUES (?, 'prompt', ?, ?, ?, 'speech')", [id, presets, hash, now]);
     const insert = store.db.prepare(`INSERT INTO jobs
       (id, batch_id, position, kind, prompt, engine, faces, style, seed, state, created_at, queued_at, media, speech_direction, speech_revision)
       VALUES (?, ?, ?, 'prompt', ?, ?, 0, 0, ?, 'pending', ?, ?, 'speech', ?, ?)`);
-    for (let take = 0; take < takes; take++) {
-      insert.run(crypto.randomUUID(), id, take, text, SPEECH_ENGINE, seed + take, now, now, direction, SPEECH_REVISION);
-    }
+    lines.forEach((line, index) => {
+      for (let take = 0; take < takes; take++) {
+        const position = index * takes + take;
+        insert.run(crypto.randomUUID(), id, position, line, SPEECH_ENGINE, seed + position, now, now, direction, SPEECH_REVISION);
+      }
+    });
     return json(201, { batch: { id, jobs: batchJobs(store, id) } });
   }).immediate();
 }

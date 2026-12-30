@@ -20,7 +20,7 @@ import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUER
 import { estimates, formatDuration } from "./queue.ts";
 import { PhoneLibrary, PhoneShell } from "./Shell.tsx";
 import { Viewer } from "./Viewer.tsx";
-import { Voice } from "./Voice.tsx";
+import { Voice, VoiceBatches } from "./Voice.tsx";
 
 export { label, stateTerm } from "./common.tsx";
 
@@ -230,7 +230,9 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
       content = (
         <section data-screen="queue" className="grid gap-4">
           <Card className="p-4"><NotifySwitch n={notifications} /></Card>
+          <a className="w-fit py-2 text-sm underline" href="#voice-batches">Jump to Voice batches</a>
           <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
+          <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
         </section>
       );
     } else if (route.tab === "library") {
@@ -245,15 +247,17 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     );
   }
 
+  const skipId = route.tab === "voice" ? "voice-main" : route.tab === "queue" ? "batches-main" : "library-heading";
   const dialog = preview ?? (assetJob ? { job: assetJob, opener: null } : null);
   return (
     <div>
-      <a className="skip" href={route.tab === "voice" ? "#voice-main" : "#library-heading"}>{route.tab === "voice" ? "Skip to Voice" : "Skip to library"}</a>
+      <a className="skip" href={`#${skipId}`}>Skip to content</a>
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
         <Brand />
         <nav aria-label="Studio modes" className="flex items-center gap-4 text-sm">
-          <a className="py-2 hover:underline" href={tabHref("create")} aria-current={route.tab !== "voice" ? "page" : undefined}>3D models</a>
+          <a className="py-2 hover:underline" href={tabHref("create")} aria-current={route.tab !== "voice" && route.tab !== "queue" ? "page" : undefined}>3D models</a>
           <a className="py-2 hover:underline" href={tabHref("voice")} aria-current={route.tab === "voice" ? "page" : undefined}>Voice</a>
+          <a className="py-2 hover:underline" href={tabHref("queue")} aria-current={route.tab === "queue" ? "page" : undefined}>Batches</a>
         </nav>
         {comfy === "reachable" && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -267,6 +271,15 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         <main id="voice-main" className="mx-auto max-w-3xl p-4 sm:p-6">
           <h2 className="mb-4 text-xl font-semibold">Voice</h2>
           <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
+        </main>
+      ) : route.tab === "queue" ? (
+        <main id="batches-main" className="mx-auto grid max-w-3xl gap-5 p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-semibold">Batches</h2>
+            <a className="py-2 text-sm underline" href="#voice-batches">Jump to Voice batches</a>
+          </div>
+          <Queue jobs={list} loading={jobs.isPending} error={jobs.error} showEmpty />
+          <VoiceBatches available={health.data?.speech === true} onUnauthorised={onUnauthorised} />
         </main>
       ) : <main className="layout">
         <Composer key={remix.seq} draft={remix.draft} dropZone />

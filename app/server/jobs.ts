@@ -17,6 +17,8 @@ export interface JobRow {
   media?: "model" | "speech";
   speech_direction?: string | null;
   speech_revision?: string | null;
+  speech_lines?: number | null;
+  speech_takes?: number | null;
   shared_style: string | null;
   queued_at: number | null;
   faces: number;
@@ -69,6 +71,23 @@ export interface JobView {
   finishedAt: number | null;
   direction?: string;
   modelRevision?: string;
+  speechLine?: number;
+  speechTake?: number;
+  speechLines?: number;
+}
+
+export const jobWithBatch = `SELECT j.*, b.delete_at AS batch_delete_at,
+  CASE WHEN j.media = 'speech' THEN json_extract(b.presets, '$.speech.lines') END AS speech_lines,
+  CASE WHEN j.media = 'speech' THEN json_extract(b.presets, '$.speech.takes') END AS speech_takes
+  FROM jobs j JOIN batches b ON b.id = j.batch_id`;
+
+export function speechPosition(row: JobRow): { speechLine: number; speechTake: number; speechLines: number } {
+  const takes = row.speech_takes;
+  return {
+    speechLine: takes ? Math.floor(row.position / takes) + 1 : 1,
+    speechTake: (takes ? row.position % takes : row.position) + 1,
+    speechLines: row.speech_lines ?? 1,
+  };
 }
 
 export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = false): JobView {
@@ -93,7 +112,7 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady = fals
     queuedAt: row.queued_at ?? row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
-    ...(row.media === "speech" ? { direction: row.speech_direction ?? "", modelRevision: row.speech_revision ?? "" } : {}),
+    ...(row.media === "speech" ? { direction: row.speech_direction ?? "", modelRevision: row.speech_revision ?? "", ...speechPosition(row) } : {}),
     sharedStyle: row.shared_style,
     sourceReady,
   };
@@ -112,7 +131,7 @@ export function listJobs(store: Store, filter: { state?: string | null; batch?: 
     where.push("j.batch_id = ?");
     args.push(filter.batch);
   }
-  const sql = `SELECT j.*, b.delete_at AS batch_delete_at FROM jobs j JOIN batches b ON b.id = j.batch_id WHERE ${where.join(" AND ")}
+  const sql = `${jobWithBatch} WHERE ${where.join(" AND ")}
     ORDER BY b.created_at DESC, b.id DESC, j.position ASC`;
   return (store.db.query(sql).all(...args) as JobRow[]).map((r) => jobView(r, r.state === "submitted" ? queue(r.prompt_id) : null, ready(r)));
 }
@@ -122,7 +141,7 @@ export function unfinishedJobs(store: Store, media: "model" | "speech"): number 
 }
 
 export function getJob(store: Store, id: string): JobRow | null {
-  return store.db.query("SELECT j.*, b.delete_at AS batch_delete_at FROM jobs j JOIN batches b ON b.id = j.batch_id WHERE j.id = ? AND b.purging = 0").get(id) as JobRow | null;
+  return store.db.query(`${jobWithBatch} WHERE j.id = ? AND b.purging = 0`).get(id) as JobRow | null;
 }
 
 export type ActionResult = { ok: true } | { ok: false; status: number; error: string };

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { completeAsset, removeComfyFiles, assetDir, speechAsset } from "./files.ts";
 import { getJob, type JobRow } from "./jobs.ts";
-import { downloadStream } from "./retention.ts";
+import { batchDownloadActive, downloadStream } from "./retention.ts";
 import type { Store } from "./store.ts";
 
 export function slugFor(text: string): string {
@@ -60,6 +60,9 @@ export async function speechAudio(store: Store, config: Config, id: string, rang
 export function deleteJob(store: Store, config: Config, id: string): Response {
   const job = getJob(store, id);
   if (!job) return Response.json({ error: "No such job." }, { status: 404 });
+  if (job.media === "speech" && batchDownloadActive(store, job.batch_id)) {
+    return Response.json({ error: "Wait until the voice batch download finishes before deleting a take." }, { status: 409 });
+  }
   if (job.batch_delete_at != null) return Response.json({ error: "Cancel scheduled batch deletion before deleting a job." }, { status: 409 });
   const lastOfBatch = store.db.transaction((): boolean | null => {
     const res = store.db.run("DELETE FROM jobs WHERE id = ? AND state IN ('done', 'failed', 'cancelled')", [id]);

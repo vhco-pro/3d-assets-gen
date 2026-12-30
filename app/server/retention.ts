@@ -32,6 +32,10 @@ export function settled(jobs: JobRow[]): boolean {
 
 const active = new WeakMap<Store, Map<string, number>>();
 
+export function batchDownloadActive(store: Store, id: string): boolean {
+  return active.get(store)?.has(id) ?? false;
+}
+
 export function holdBatchFiles(store: Store, batchIds: string[]): () => void {
   const counts = active.get(store) ?? new Map<string, number>();
   active.set(store, counts);
@@ -81,7 +85,7 @@ export function sweepExpiredBatches(store: Store, config: Config, now: number): 
   const due = store.db.query<{ id: string }, [number]>("SELECT id FROM batches WHERE delete_at <= ? AND media = 'model'").all(now);
   for (const { id } of due) {
     const claim = store.db.run("UPDATE batches SET purging = 1 WHERE id = ? AND delete_at <= ? AND media = 'model'", [id, now]);
-    if (!claim.changes || active.get(store)?.has(id)) continue;
+    if (!claim.changes || batchDownloadActive(store, id)) continue;
     try {
       for (const job of jobsInBatch(store, id)) {
         rmSync(assetDir(config, job.id), { recursive: true, force: true });
