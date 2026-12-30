@@ -69,10 +69,11 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda:0"), default="cuda:0")
-    parser.add_argument("--wait-for-owner", action="store_true")
+    parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
-    if args.wait_for_owner and sys.stdin.buffer.read(1) != b"1":
-        return 2
+    if args.quiet:
+        sys.stdout = open(os.devnull, "w")
+        sys.stderr = sys.stdout
     try:
         generate(args.job, args.model, args.output, args.device)
     except Exception as error:

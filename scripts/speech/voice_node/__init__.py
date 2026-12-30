@@ -2,7 +2,6 @@
 
 import os
 import re
-import subprocess
 import time
 from pathlib import Path
 
@@ -40,32 +39,18 @@ def run_worker(request, output):
     models.throw_exception_if_processing_interrupted()
     models.unload_all_models()
     models.soft_empty_cache()
-    child = None
     try:
         with WorkerJob() as job:
-            child = subprocess.Popen(
-                [str(PYTHON), str(WORKER), str(request), str(MODEL), str(output), "--wait-for-owner"],
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            job.assign(child)
-            child.stdin.write(b"1")
-            child.stdin.close()
+            job.start([str(PYTHON), str(WORKER), str(request), str(MODEL), str(output), "--quiet"])
             deadline = time.monotonic() + TIMEOUT_SECONDS
-            while child.poll() is None:
+            while (result := job.poll()) is None:
                 models.throw_exception_if_processing_interrupted()
                 if time.monotonic() >= deadline:
                     raise RuntimeError("The voice take timed out.")
                 time.sleep(0.1)
-            if child.returncode != 0:
+            if result != 0:
                 raise RuntimeError("The speech worker could not finish this take.")
     finally:
-        if child is not None:
-            # Closing the Job Object terminates the child tree. If assignment failed,
-            # closing stdin releases the unstarted worker without loading any model.
-            if child.stdin is not None:
-                child.stdin.close()
-            child.wait()
         output.with_suffix(".pending").unlink(missing_ok=True)
 
 
