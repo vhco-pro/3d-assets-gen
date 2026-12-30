@@ -91,6 +91,7 @@ None for Phase 1. The Windows worker update, any needed idle ComfyUI restart and
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-30 | R-1 | spec | `75d3311` | inherited | procedural | 3 blocking findings |
+| 2026-12-30 | R-2 | spec | `0bb1b93` | inherited | procedural | clean |
 
 ### R-1
 
@@ -99,6 +100,10 @@ Three blocking findings in `75d3311`:
 1. **AC-01 and AC-02 lack an exact API contract.** Define the attachment’s request and response keys, accepted languages and tuning ranges, seed overflow, direction precedence, and which Phase 2 fields Phase 1 rejects. The attachment shows `max_new_tokens: 2048`, while the existing worker hard-codes `384`. Set the intended limit and test it explicitly.
 2. **AC-02 and AC-05 need scheduler-side protocol gating.** Admission checks alone leave structured jobs queued before a worker downgrade or restart vulnerable to silent fallback. The old worker hard-codes English and 24 kHz. Require queued and retried structured jobs to wait or fail visibly on a legacy worker, and test that legacy jobs still run across both deployment pairings.
 3. **AC-05 promises rollback without loss but tests only upgrade and post-deploy health.** Specify the metadata storage and schema strategy, then test rollback using the deployed baseline and a WAV created after the upgrade. The existing schema rollback restores a pre-upgrade database, so a newer WAV can survive on disk while its job row disappears.
+
+### R-2
+
+NO FINDINGS
 
 ## Sources
 
