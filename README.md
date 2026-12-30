@@ -47,7 +47,7 @@ ComfyUI answers the fake's marker endpoint, so it can never serve a real ComfyUI
 `E2E_SKIP_WEBKIT=1 bun run verify` leaves the WebKit journeys out on a host without WebKit's libraries; the
 report says so, and such a run is no WebKit evidence. CI never sets it.
 
-The Android emulator journey is run by hand (never by CI), on a host with KVM:
+The token-based Android emulator journey is run by hand (never by CI), on a host with KVM:
 
 | Command | What it does |
 | --- | --- |
@@ -55,7 +55,8 @@ The Android emulator journey is run by hand (never by CI), on a host with KVM:
 | `bun scripts/phone/android-journey.ts --run 1` | With `PHONE_BASE_URL=http://localhost:8790` and `PHONE_TOKEN`, runs the whole journey against `bun run dev` through `adb reverse` |
 | `bun scripts/phone/android-journey.ts --run 2` | With `PHONE_BASE_URL` set to the deployed app, runs the journey without submitting any job; steps that would submit one refuse to run unless the host is `localhost`. Step "ar load" also needs `PHONE_LOG_COMMAND`, a shell command that prints the app's log (for win-main, `ssh win-main docker logs --since 30m asset-studio-app-1`) |
 
-Each run writes a transcript and screenshots to `.artifacts/phone/run-<n>/`.
+Each run writes a transcript and screenshots to `.artifacts/phone/run-<n>/`. For a WorkOS deployment,
+use a phone connected to Tailscale and sign in through the browser or installed app.
 
 ## Deploy
 
