@@ -103,11 +103,12 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
     if (path === "/api/health" && req.method === "GET") {
       const h = tracker?.health() ?? { comfyui: "offline" as const, version: null };
       const speech = tracker?.speechReady?.() ?? false;
+      const structuredSpeech = tracker?.structuredSpeechReady?.() ?? false;
       return Response.json({
         version: APP_VERSION, commit: APP_COMMIT, comfyui: h.comfyui, comfyuiVersion: h.version, speech,
         speechModes: speech ? ["design"] : [],
-        speechCheckpoints: speech ? { design: SPEECH_REVISION } : {},
-        structuredSpeech: tracker?.structuredSpeechReady?.() ?? false,
+        speechCheckpoints: structuredSpeech ? { design: SPEECH_REVISION } : {},
+        structuredSpeech,
       });
     }
     if (path === "/api/session" && req.method === "GET") {

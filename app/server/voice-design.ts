@@ -1,6 +1,7 @@
 import { SPEECH_DIRECTION_LIMIT } from "../pipeline/speech.ts";
 
 const LANGUAGES = ["Chinese", "English", "Japanese", "Korean", "German", "French", "Russian", "Portuguese", "Spanish", "Italian"];
+const LEGACY_KEYS = ["kind", "text", "lines", "takes", "direction"];
 const CONTROL_KEYS = ["mode", "language", "voice_identity", "delivery_and_intonation", "generation_tuning", "output", "persist_as_character"];
 
 export interface VoiceDesignSettings {
@@ -14,7 +15,7 @@ export interface VoiceDesignSettings {
 export class VoiceDesignError extends Error {}
 
 export function hasVoiceDesignControls(raw: Record<string, unknown>): boolean {
-  return CONTROL_KEYS.some((key) => key in raw);
+  return Object.keys(raw).some((key) => !LEGACY_KEYS.includes(key));
 }
 
 function fields(value: unknown, name: string, keys: readonly string[]): Record<string, unknown> {
@@ -72,7 +73,7 @@ export function speechSeed(seed: number, position: number): number {
 }
 
 export function compileVoiceDesign(raw: Record<string, unknown>): { settings: VoiceDesignSettings; requestedSeed: number } {
-  fields(raw, "Speech request", ["kind", "text", "lines", "takes", "direction", ...CONTROL_KEYS]);
+  fields(raw, "Speech request", [...LEGACY_KEYS, ...CONTROL_KEYS]);
   if (raw.mode !== undefined && raw.mode !== "design") {
     throw new VoiceDesignError("Only VoiceDesign is configured.");
   }

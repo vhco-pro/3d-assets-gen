@@ -5,7 +5,7 @@ import { batchDelivery } from "./batch-delivery.ts";
 import type { Config } from "./config.ts";
 import { completeAsset, speechAsset } from "./files.ts";
 import type { ExtraRoutes } from "./http.ts";
-import { getJob, speechPosition, type JobRow } from "./jobs.ts";
+import { getJob, speechDesign, speechPosition, type JobRow } from "./jobs.ts";
 import { batchRevision, downloadStream, jobsInBatch, readBatch, settled } from "./retention.ts";
 import { SPEECH_MAX_LINES } from "../pipeline/speech.ts";
 import type { Store } from "./store.ts";
@@ -235,7 +235,7 @@ async function voiceExport(req: Request, store: Store, config: Config, id: strin
     bytes += info.size;
     const name = `line-${String(line).padStart(3, "0")}.wav`;
     entries.push({ name, path });
-    manifest.push({ line, take, file: name, text: job.prompt, direction: job.speech_direction, seed: job.seed, modelRevision: job.speech_revision });
+    manifest.push({ line, take, file: name, text: job.prompt, direction: speechDesign(job)?.compiled_instruct ?? job.speech_direction, seed: job.seed, modelRevision: job.speech_revision });
   }
   if (bytes > MAX_EXPORT_BYTES) return Response.json({ error: "WAV exports can be up to 2 GiB." }, { status: 413 });
   entries.push({ name: "manifest.json", data: new TextEncoder().encode(JSON.stringify({ schema: 1, lines: manifest }, null, 2)) });

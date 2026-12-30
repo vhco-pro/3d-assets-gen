@@ -267,7 +267,8 @@ function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchC
     ? ["speech-design-v1", spoken, takes, controls]
     : ["speech", legacy ? text : lines, direction, takes];
   const hash = createHash("sha256").update(JSON.stringify(request)).digest("hex");
-  const instruction = controls?.settings.compiled_instruct ?? String(direction);
+  // An older app can stage a retry after rollback. Its worker rejects a null legacy direction before inference.
+  const legacyDirection = controls ? null : String(direction);
   return store.db.transaction((): Response => {
     const previous = existingBatch(store, id);
     if (previous) {
@@ -287,7 +288,7 @@ function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchC
     spoken.forEach((line, index) => {
       for (let take = 0; take < takes; take++) {
         const position = index * takes + take;
-        insert.run(crypto.randomUUID(), id, position, line, SPEECH_ENGINE, speechSeed(seed, position), now, now, instruction, SPEECH_REVISION);
+        insert.run(crypto.randomUUID(), id, position, line, SPEECH_ENGINE, speechSeed(seed, position), now, now, legacyDirection, SPEECH_REVISION);
       }
     });
     return json(201, { batch: { id, jobs: batchJobs(store, ctx.config, id) } });

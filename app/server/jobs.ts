@@ -129,7 +129,7 @@ export function jobView(row: JobRow, queue: QueueInfo | null, sourceReady: boole
     queuedAt: row.queued_at ?? row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
-    ...(row.media === "speech" ? { direction: row.speech_direction ?? "", modelRevision: row.speech_revision ?? "", ...speechPosition(row) } : {}),
+    ...(row.media === "speech" ? { direction: design?.compiled_instruct ?? row.speech_direction ?? "", modelRevision: row.speech_revision ?? "", ...speechPosition(row) } : {}),
     ...(design ? {
       ...design, checkpoint_revision: row.speech_revision ?? "", sample_rate: wave?.sample_rate ?? null, duration_sec: wave?.duration_sec ?? null,
     } : {}),

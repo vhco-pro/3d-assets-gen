@@ -159,9 +159,10 @@ test("structured voice waits for a compatible worker and delivers verified measu
   try {
     await tracker?.tick();
     expect(await (await fetch(`${server.url}/api/health`)).json()).toMatchObject({
-      structuredSpeech: true, speechModes: ["design"],
+      structuredSpeech: true, speechModes: ["design"], speechCheckpoints: { design: "5ecdb67327fd37bb2e042aab12ff7391903235d3" },
     });
     expect((await submit({ ...request, mode: "clone" })).status).toBe(422);
+    expect((await submit({ kind: "speech", text: "Hello.", direction: "Quiet.", takes: 1, generationTuning: { seed: 314 } })).status).toBe(422);
     expect((await submit({ ...request, lines: ["[laughs]"] })).status).toBe(422);
     expect((await submit({ ...request, text: "Hello." })).status).toBe(422);
     const created = await submit(request);
@@ -181,7 +182,7 @@ test("structured voice waits for a compatible worker and delivers verified measu
     now += 10_001;
     await tracker?.tick();
     expect(await (await fetch(`${server.url}/api/health`)).json()).toMatchObject({
-      speech: true, structuredSpeech: false, speechModes: ["design"],
+      speech: true, structuredSpeech: false, speechModes: ["design"], speechCheckpoints: {},
     });
     expect((await submit(request, crypto.randomUUID())).status).toBe(503);
     expect((await submit({ kind: "speech", text: "Legacy (unchanged).", direction: "Quiet.", takes: 1 }, crypto.randomUUID())).status).toBe(201);

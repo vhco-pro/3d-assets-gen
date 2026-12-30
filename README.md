@@ -105,7 +105,7 @@ Voice and model jobs share ComfyUI. See [the voice runtime setup](scripts/speech
 ### Structured VoiceDesign API
 
 On token-based deployments, send `Authorization: Bearer <token>` and the same `X-Batch-Id` used for
-legacy batch replay. `GET /api/health` lists ready `speechModes` and their pinned
+legacy batch replay. `GET /api/health` lists ready `speechModes` and verified pinned
 `speechCheckpoints`. A true `structuredSpeech` indicates that the worker accepts the structured
 protocol. The existing `text` or `lines` with `direction` still works.
 
