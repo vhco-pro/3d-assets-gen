@@ -218,10 +218,17 @@ export class FakeComfy {
         if (node.class_type === SPEECH_NODE) {
           const subfolder = `asset-studio/${String(node.inputs.job_id)}`;
           const filename = `${String(node.inputs.attempt_id)}.wav`;
-          mkdirSync(join(this.opts.outputDir, subfolder), { recursive: true });
           const requestFile = join(this.opts.inputDir, "asset-studio", `${String(node.inputs.job_id)}.json`);
-          const request = JSON.parse(readFileSync(requestFile, "utf8")) as { design?: { sample_rate?: number } };
-          writeFileSync(join(this.opts.outputDir, subfolder, filename), silentWave(request.design?.sample_rate ?? 24000));
+          const request = JSON.parse(readFileSync(requestFile, "utf8")) as {
+            protocol?: number; design?: { sample_rate?: number }; direction?: string;
+          };
+          const structured = this.speechProtocol === 2 && request.protocol === 2 && request.design;
+          if (!structured && typeof request.direction !== "string") {
+            error = "The speech worker could not finish this take.";
+            break;
+          }
+          mkdirSync(join(this.opts.outputDir, subfolder), { recursive: true });
+          writeFileSync(join(this.opts.outputDir, subfolder, filename), silentWave(structured ? structured.sample_rate ?? 24000 : 24000));
           outputs[nodeId] = { audio: [{ filename, subfolder, type: "output" }] };
           continue;
         }
