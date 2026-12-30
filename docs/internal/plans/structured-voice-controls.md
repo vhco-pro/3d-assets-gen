@@ -32,11 +32,25 @@ The current release accepts one legacy line or up to ten script lines, gives eac
 
 ## Design
 
-Omitting structured fields keeps the legacy payload, dialogue, request hash, defaults and replay behavior. Structured submissions can use `text` or the current `lines` list, use up to four takes per line, and keep the current admission and GPU queue bounds. Validate structured fields before creating rows. Strip square-bracketed and parenthetical stage directions from structured spoken text, then reject an empty result. Pass an explicit supported language, defaulting to English. It must not be Auto.
+A request without any new fields keeps legacy text, hashing, defaults and replay. A structured request supplies at least one of `mode`, `language`, `voice_identity`, `delivery_and_intonation`, `generation_tuning`, `output` or `persist_as_character`. It must have either `text` or `lines` and uses the existing per-line length, script length, take count and queue bounds. Reject unknown structured fields and unsupported values before inserting rows.
 
-Compile a deterministic identity and delivery brief from the supported fields. Use legacy `direction` when structured instructions are absent. Keep the spoken line and the instruction separate in the worker request. Validate sampling controls and sample rate. Retain the current worker defaults for omitted controls. Resolve `-1` or an omitted seed once for a new batch, store the actual unsigned 32-bit seed for each take, and give each take a distinct deterministic seed from its position. Identical accepted requests with the same batch ID replay the original rows. Reusing an ID for changed content conflicts.
+| Field | Phase 1 contract |
+| --- | --- |
+| `mode` | Defaults to `design`. Explicit `design` is accepted. `clone` and `preset` return 422 while unconfigured. |
+| `language` | English by default. Accept Chinese, English, Japanese, Korean, German, French, Russian, Portuguese, Spanish and Italian, case-insensitively. Return the canonical spelling. Reject Auto. |
+| `voice_identity` | `age_group` is young adult, middle-aged or elderly. `gender` is male, female or neutral. `timbre` and `accent` accept up to 100 characters each. `speaker` and `voice_id` return 422 in design mode. |
+| `delivery_and_intonation` | `emotion` and `pitch_contour` accept up to 100 characters each. `intensity` is subtle, moderate or intense. `pace` is very slow, slow, conversational, brisk or rapid. `volume_projection` is whispered, soft, normal, projected or shouting. |
+| `generation_tuning` | `seed` is -1 or an unsigned 32-bit integer. `temperature` is 0.1 to 2, `top_p` is greater than 0 and at most 1, `top_k` is an integer from 0 to 200, `repetition_penalty` is 0.5 to 2, and `max_new_tokens` is an integer from 1 to 2048. Omitted sampling controls keep the pinned model defaults. Omitted `max_new_tokens` keeps the worker default of 384. |
+| `output.sample_rate` | 24000 or 48000, defaulting to 24000. |
+| `persist_as_character` | An omitted object or `enabled: false` leaves the take as an ordinary asset. Optional `name` and `emotion_tag` are validated when supplied and have no effect when disabled. Names are up to 100 characters. Emotion tags are neutral, angry, sad or urgent. `enabled: true` returns 422 until the voice bank is available. |
 
-Return the mode, compiled instruction, resolved seed and pinned checkpoint revision per job. Read the actual sample rate and duration from the completed WAV. Publish mono PCM at 24 kHz or, when requested, resample to 48 kHz. A retry uses the same generation settings. Record the model and generation inputs needed to repeat a take on the pinned runtime. CUDA and library differences can change the output across machines.
+Strip square-bracketed and parenthetical stage directions from structured spoken text, then reject an empty result. Always pass the explicit language. Compile the supplied identity and delivery in fixed field order into a short instruction, with a separate sentence for each populated group. Use legacy `direction` when neither group contains a value, including when both objects are empty. Reject a request with neither a nonempty structured brief nor a nonempty direction. Keep the spoken line and the instruction separate in the worker request.
+
+Resolve an omitted seed or `-1` once for a new batch. Use the resolved batch seed plus the zero-based job position, wrapping modulo 2³². Persist the actual seed for each job. Identical accepted requests with the same batch ID replay the original rows. Reusing an ID for changed content conflicts.
+
+Return `mode`, `compiled_instruct`, `language`, `seed`, `checkpoint_revision`, `sample_rate`, `duration_sec` and `generation_tuning` on structured jobs. Rate and duration are null until collection, then describe the actual WAV. Publish mono PCM at 24 kHz or, when requested, resample to 48 kHz. A retry uses the same generation settings. Record the model and generation inputs needed to repeat a take on the pinned runtime. CUDA and library differences can change the output across machines.
+
+Keep schema 4. Store structured batch settings in the existing batch metadata and measured audio metadata beside the collected WAV, committed together before marking the take done. Rehearse switching back to the current signed release while preserving completed rows and files produced by the candidate. Keep the previous worker available for rollback and drain structured work before reversing the app or worker.
 
 Advertise available speech modes and checkpoint revisions in public health. Enable structured requests only when the installed worker advertises support for the structured protocol. Unconfigured modes and character persistence return a clear API error. Worker requests use only existing server-generated job and attempt paths. Keep one isolated kill-on-close worker per take in Phase 1, release it before the next ComfyUI job and preserve model unload, cancellation and timeout behavior.
 
@@ -57,7 +71,7 @@ The transfer endpoint lists authenticated WAV links with unique line and take fi
 | AC-01, AC-02 | Pure compiler tests and API integration tests for exact legacy replay, defaults, invalid structured controls, deterministic seeds and retry. |
 | AC-03 | Worker protocol tests and an authorized Windows GPU run. Decode a real WAV at each supported rate and compare its header and duration with the job metadata. |
 | AC-04 | Exercise the authenticated endpoints and the client script against an isolated stack. Verify a correct receipt, rejection of a stale or wrong receipt, and the unchanged voice ZIP and 3D delivery journeys. |
-| AC-05 | Exercise missing and older worker capability responses, cancellation and existing-data upgrades against the fake. Rehearse the Windows worker update and check the existing private site after deployment. |
+| AC-05 | Exercise missing and older worker capability responses, cancellation and existing-data upgrades against the fake. Rehearse upgrade and rollback with the currently deployed image, candidate image and retained candidate WAVs on disposable data. Verify the isolated Windows worker update and check the private site after deployment. |
 
 ## Tasks
 
