@@ -6,6 +6,9 @@ services:
   app:
     image: ${ASSET_STUDIO_IMAGE:?ASSET_STUDIO_IMAGE is written to .env by deploy.sh}
     pull_policy: never
+    env_file:
+      - path: workos.env
+        required: false
     restart: unless-stopped
     read_only: true
     user: "65532:65532"
