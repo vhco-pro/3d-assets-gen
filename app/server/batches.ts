@@ -1,6 +1,6 @@
 // POST /api/batches: validation, streamed uploads, idempotent batch IDs and the transactional insert.
 import busboy from "busboy";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { createWriteStream, mkdirSync, renameSync, rmSync, type WriteStream } from "node:fs";
 import { basename, join } from "node:path";
 import { Readable } from "node:stream";
@@ -266,7 +266,7 @@ function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchC
     if (!ctx.speechReady) fail(503, "Speech generation is currently unavailable.");
     if (unfinishedJobs(store, "speech") + total > SPEECH_QUEUE_LIMIT) fail(409, "Wait for some voice takes to finish before adding more.");
     const now = ctx.now();
-    const seed = (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % (2 ** 32 - total);
+    const seed = randomInt(MAX_SEED + 1 - total);
     const presets = JSON.stringify({ speech: { lines: lines.length, takes } });
     store.db.run("INSERT INTO batches (id, kind, presets, hash, created_at, media) VALUES (?, 'prompt', ?, ?, ?, 'speech')", [id, presets, hash, now]);
     const insert = store.db.prepare(`INSERT INTO jobs
