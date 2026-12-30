@@ -174,7 +174,7 @@ export function Viewer({ job, name, opener, onClose, onRemix }: { job: Job; name
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent showCloseButton={false} aria-modal="true" onCloseAutoFocus={(e) => { e.preventDefault(); opener?.focus(); }} className="grid max-h-[calc(100dvh-2rem)] w-[min(56rem,calc(100vw-2rem))] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden border-border bg-[var(--vh-bg-1)] p-0 sm:max-w-none">
+      <DialogContent showCloseButton={false} aria-modal="true" onCloseAutoFocus={(e) => { e.preventDefault(); opener?.focus(); }} className="grid max-h-[calc(100dvh-2rem)] w-[min(56rem,calc(100vw-2rem))] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden border-border bg-card p-0 sm:max-w-none">
         <div className="border-b border-border px-4 py-3">
           <DialogTitle className="text-[1.05rem]">Preview</DialogTitle>
           <DialogDescription className="sr-only">The 3D model with its prompt, settings and timing.</DialogDescription>

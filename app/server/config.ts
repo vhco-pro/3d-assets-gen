@@ -1,6 +1,7 @@
 // Strict loader for config.yaml. Unknown keys, wrong types and malformed tokens are errors.
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
+import { WORKOS_CALLBACK, type WorkOSConfig } from "./workos.ts";
 
 export interface Limits {
   batchJobs: number;
@@ -17,6 +18,7 @@ export interface Config {
   comfyOutputDir: string;
   token: string;
   retentionDays: number;
+  workos?: WorkOSConfig;
   limits: Limits;
 }
 
@@ -78,6 +80,25 @@ export function parseConfig(text: string): Config {
       unfinishedJobs: posInt(limitsRaw, "unfinished_jobs", 100),
     },
   };
+}
+
+export function workosFromEnv(env: Readonly<Record<string, string | undefined>>): WorkOSConfig | undefined {
+  const { WORKOS_CLIENT_ID: clientId, WORKOS_REDIRECT_URI: redirectUri,
+    WORKOS_SESSION_SECRET: sessionSecret, WORKOS_ALLOWED_EMAILS: emails } = env;
+  if ([clientId, redirectUri, sessionSecret, emails].every((entry) => entry === undefined)) return undefined;
+  if (!clientId || !/^client_[A-Za-z0-9]+$/.test(clientId) || !redirectUri ||
+      !sessionSecret || !TOKEN.test(sessionSecret) || !emails) {
+    throw new ConfigError("WorkOS requires a client ID, exact HTTPS callback, random session secret and email allowlist");
+  }
+  const callback = URL.parse(redirectUri);
+  if (!callback || callback.protocol !== "https:" || callback.href !== callback.origin + WORKOS_CALLBACK) {
+    throw new ConfigError(`WORKOS_REDIRECT_URI must be an HTTPS URL ending in ${WORKOS_CALLBACK}`);
+  }
+  const allowedEmails = [...new Set(emails.split(",").map((email) => email.trim().toLowerCase()))];
+  if (!allowedEmails.every((email) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) {
+    throw new ConfigError("WORKOS_ALLOWED_EMAILS must list verified email addresses separated by commas");
+  }
+  return { clientId, redirectUri: callback.href, sessionSecret, allowedEmails };
 }
 
 export function loadConfig(path: string): Config {

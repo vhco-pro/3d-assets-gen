@@ -47,7 +47,7 @@ ComfyUI answers the fake's marker endpoint, so it can never serve a real ComfyUI
 `E2E_SKIP_WEBKIT=1 bun run verify` leaves the WebKit journeys out on a host without WebKit's libraries; the
 report says so, and such a run is no WebKit evidence. CI never sets it.
 
-The Android emulator journey is run by hand (never by CI), on a host with KVM:
+The token-based Android emulator journey is run by hand (never by CI), on a host with KVM:
 
 | Command | What it does |
 | --- | --- |
@@ -55,12 +55,14 @@ The Android emulator journey is run by hand (never by CI), on a host with KVM:
 | `bun scripts/phone/android-journey.ts --run 1` | With `PHONE_BASE_URL=http://localhost:8790` and `PHONE_TOKEN`, runs the whole journey against `bun run dev` through `adb reverse` |
 | `bun scripts/phone/android-journey.ts --run 2` | With `PHONE_BASE_URL` set to the deployed app, runs the journey without submitting any job; steps that would submit one refuse to run unless the host is `localhost`. Step "ar load" also needs `PHONE_LOG_COMMAND`, a shell command that prints the app's log (for win-main, `ssh win-main docker logs --since 30m asset-studio-app-1`) |
 
-Each run writes a transcript and screenshots to `.artifacts/phone/run-<n>/`.
+Each run writes a transcript and screenshots to `.artifacts/phone/run-<n>/`. For a WorkOS deployment,
+use a phone connected to Tailscale and sign in through the browser or installed app.
 
 ## Download and verify a batch from an agent
 
-Use the Asset Studio access token as `ASSET_STUDIO_TOKEN` and give the client an existing
-destination directory. Python 3.8 or newer is sufficient.
+For a token-based deployment, set `ASSET_STUDIO_TOKEN` and give the client an existing
+destination directory. Python 3.8 or newer is sufficient. On a WorkOS deployment, save and verify
+the batch from the Queue in Asset Studio.
 
 ```bash
 python3 scripts/download-batch.py "$ASSET_STUDIO_URL" "$BATCH_ID" ./downloads
@@ -122,6 +124,30 @@ The app keeps running while the owner is signed in on `win-main`; a scheduled ta
 logon. The access token lives only in `%LOCALAPPDATA%\AssetStudio\config.yaml` on `win-main`; read it
 with `ssh win-main type AppData\Local\AssetStudio\config.yaml` and pass it on yourself.
 
+### Sign in with WorkOS
+
+Register the app's exact HTTPS callback in the WorkOS Dashboard. On Win-main it is
+`https://win-main.tail6948f.ts.net/api/auth/workos/callback`. AuthKit uses the public-client PKCE
+flow. The browser returns to the existing Tailscale Serve route after sign-in. Keep the port
+bound to loopback and give each authorized user access to the app through Tailscale.
+
+On Win-main, store these settings in `%LOCALAPPDATA%\AssetStudio\workos.env` under the owner's
+account. Use the actual WorkOS client ID, a randomly generated 32-byte base64url secret distinct
+from the legacy access token, and the comma-separated list of allowed email addresses.
+
+```dotenv
+WORKOS_CLIENT_ID=client_example
+WORKOS_REDIRECT_URI=https://win-main.tail6948f.ts.net/api/auth/workos/callback
+WORKOS_SESSION_SECRET=REPLACE_WITH_RANDOM_BASE64URL_SECRET
+WORKOS_ALLOWED_EMAILS=owner@example.com,friend@example.com
+```
+
+Deploy a WorkOS-capable release. Compose passes the file to the server and the app shows
+**Sign in with WorkOS**. The server requires a verified email on the allowlist. It rejects access
+tokens and sessions issued through token sign-in. The legacy token still seeds existing push
+notification keys and supports rollback to a token-only release. Keep both secrets in the
+owner's local deployment files. Changing the WorkOS allowlist invalidates current app sessions.
+
 ## Security analysis
 
 What each language in the repository is checked with:
@@ -143,4 +169,4 @@ These steps happen outside the repository and complete access for the friend:
       the app.
 - [ ] Add `3d-assets-gen` to the `vhco-renovate` GitHub App installation (organisation settings, GitHub
       Apps, Configure), so dependency updates start.
-- [ ] Send the friend the HTTPS URL and the access token.
+- [ ] Send the friend the HTTPS URL once their verified email is on the WorkOS allowlist.

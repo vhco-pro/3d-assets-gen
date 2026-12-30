@@ -5,7 +5,7 @@
 //   asset-studio restore-backup <file> [--config ...]
 //   asset-studio seed [--profile default|empty] [--reset] [--config ...]
 import { parseArgs } from "node:util";
-import { loadConfig } from "./config.ts";
+import { loadConfig, workosFromEnv } from "./config.ts";
 import { databaseSchemaVersion, restoreBackup, SCHEMA_VERSION } from "./store.ts";
 import { createReporter } from "../cli/report.ts";
 
@@ -44,7 +44,13 @@ async function main(): Promise<number> {
     }
     case "serve": {
       const { startServer } = await import("./serve.ts");
-      const srv = await startServer(loadConfig(values.config));
+      const config = loadConfig(values.config);
+      const workos = workosFromEnv(process.env);
+      if (workos) {
+        if (workos.sessionSecret === config.token) throw new Error("WorkOS requires a separate session secret");
+        config.workos = workos;
+      }
+      const srv = await startServer(config);
       report.step(`Asset Studio listening on ${srv.url}`);
       const stop = (): void => {
         void srv.stop().then(() => process.exit(0));
