@@ -8,6 +8,7 @@ import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import { DETAILS, MAX_PROMPT_CHARS, MAX_SEED, MAX_SHARED_STYLE_CHARS, MAX_VARIANTS, planJobs, TEXTURES, ULTRA_MESSAGE, validPairing, type Presets } from "../pipeline/presets.ts";
 import type { Config } from "./config.ts";
 import { jobView, jobWithBatch, unfinishedJobs, type JobRow } from "./jobs.ts";
+import { compileVoiceDesign, hasVoiceDesignControls, sanitizeDialogue, speechSeed, VoiceDesignError } from "./voice-design.ts";
 import type { Store } from "./store.ts";
 import { SPEECH_DIRECTION_LIMIT, SPEECH_ENGINE, SPEECH_MAX_LINES, SPEECH_MAX_TAKES, SPEECH_QUEUE_LIMIT, SPEECH_REVISION, SPEECH_TEXT_LIMIT } from "../pipeline/speech.ts";
 
@@ -23,6 +24,7 @@ export interface BatchContext {
   config: Config;
   now: () => number;
   speechReady?: boolean;
+  structuredSpeechReady?: boolean;
   /** Test-only kill point, inside the transaction after the uploads rename and before the commit. */
   faults?: { afterRename?: () => void };
 }
@@ -229,9 +231,9 @@ function existingBatch(store: Store, id: string): { hash: string } | null {
   return store.db.query("SELECT hash FROM batches WHERE id = ?").get(id) as { hash: string } | null;
 }
 
-function batchJobs(store: Store, id: string): ReturnType<typeof jobView>[] {
+function batchJobs(store: Store, config: Config, id: string): ReturnType<typeof jobView>[] {
   const rows = store.db.query(`${jobWithBatch} WHERE j.batch_id = ? ORDER BY j.position`).all(id) as JobRow[];
-  return rows.map((r) => jobView(r, null));
+  return rows.map((r) => jobView(r, null, false, config));
 }
 
 function json(status: number, body: unknown): Response {
@@ -241,13 +243,15 @@ function json(status: number, body: unknown): Response {
 function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchContext): Response {
   const { text, direction, takes } = raw;
   const legacy = raw.lines === undefined;
+  const structured = hasVoiceDesignControls(raw);
+  if (structured && !legacy && "text" in raw) return fail(422, "Send text or lines, not both.");
   const lines: unknown[] = legacy ? [text] : Array.isArray(raw.lines) ? raw.lines as unknown[] : [];
   if (lines.length === 0 || !lines.every((line): line is string => (
     typeof line === "string" && line.trim().length > 0 && line.length <= SPEECH_TEXT_LIMIT && (legacy || !/[\r\n]/.test(line))
   ))) {
     return fail(400, `Enter dialogue of up to ${String(SPEECH_TEXT_LIMIT)} characters per line.`);
   }
-  if (typeof direction !== "string" || !direction.trim() || direction.length > SPEECH_DIRECTION_LIMIT) {
+  if (!structured && (typeof direction !== "string" || !direction.trim() || direction.length > SPEECH_DIRECTION_LIMIT)) {
     return fail(400, `Describe the voice in up to ${String(SPEECH_DIRECTION_LIMIT)} characters.`);
   }
   if (typeof takes !== "number" || !Number.isInteger(takes) || takes < 1 || takes > SPEECH_MAX_TAKES) {
@@ -255,30 +259,38 @@ function createSpeechBatch(id: string, raw: Record<string, unknown>, ctx: BatchC
   }
   const total = lines.length * takes;
   if (lines.length > SPEECH_MAX_LINES) fail(400, `Enter up to ${String(SPEECH_MAX_LINES)} dialogue lines per batch.`);
+  const controls = structured ? compileVoiceDesign(raw) : null;
+  const spoken = controls ? lines.map(sanitizeDialogue) : lines;
+  if (spoken.some((line) => !line)) return fail(422, "Every dialogue line needs spoken text.");
   const { store } = ctx;
-  const hash = createHash("sha256").update(JSON.stringify(["speech", legacy ? text : lines, direction, takes])).digest("hex");
+  const request = controls
+    ? ["speech-design-v1", spoken, takes, controls]
+    : ["speech", legacy ? text : lines, direction, takes];
+  const hash = createHash("sha256").update(JSON.stringify(request)).digest("hex");
+  const instruction = controls?.settings.compiled_instruct ?? String(direction);
   return store.db.transaction((): Response => {
     const previous = existingBatch(store, id);
     if (previous) {
       if (previous.hash !== hash) fail(409, `Batch ID ${id} was already used for different content.`);
-      return json(200, { batch: { id, jobs: batchJobs(store, id) } });
+      return json(200, { batch: { id, jobs: batchJobs(store, ctx.config, id) } });
     }
     if (!ctx.speechReady) fail(503, "Speech generation is currently unavailable.");
+    if (controls && !ctx.structuredSpeechReady) fail(503, "The speech worker does not support structured VoiceDesign yet.");
     if (unfinishedJobs(store, "speech") + total > SPEECH_QUEUE_LIMIT) fail(409, "Wait for some voice takes to finish before adding more.");
     const now = ctx.now();
-    const seed = randomInt(MAX_SEED + 1 - total);
-    const presets = JSON.stringify({ speech: { lines: lines.length, takes } });
+    const seed = controls ? (controls.requestedSeed === -1 ? randomInt(2 ** 32) : controls.requestedSeed) : randomInt(MAX_SEED + 1 - total);
+    const presets = JSON.stringify({ speech: { lines: lines.length, takes, design: controls?.settings } });
     store.db.run("INSERT INTO batches (id, kind, presets, hash, created_at, media) VALUES (?, 'prompt', ?, ?, ?, 'speech')", [id, presets, hash, now]);
     const insert = store.db.prepare(`INSERT INTO jobs
       (id, batch_id, position, kind, prompt, engine, faces, style, seed, state, created_at, queued_at, media, speech_direction, speech_revision)
       VALUES (?, ?, ?, 'prompt', ?, ?, 0, 0, ?, 'pending', ?, ?, 'speech', ?, ?)`);
-    lines.forEach((line, index) => {
+    spoken.forEach((line, index) => {
       for (let take = 0; take < takes; take++) {
         const position = index * takes + take;
-        insert.run(crypto.randomUUID(), id, position, line, SPEECH_ENGINE, seed + position, now, now, direction, SPEECH_REVISION);
+        insert.run(crypto.randomUUID(), id, position, line, SPEECH_ENGINE, speechSeed(seed, position), now, now, instruction, SPEECH_REVISION);
       }
     });
-    return json(201, { batch: { id, jobs: batchJobs(store, id) } });
+    return json(201, { batch: { id, jobs: batchJobs(store, ctx.config, id) } });
   }).immediate();
 }
 
@@ -332,7 +344,7 @@ export async function createBatch(req: Request, ctx: BatchContext): Promise<Resp
     const hash = canonicalHash(kind, presets, items);
     const before = existingBatch(store, id);
     if (before) {
-      return before.hash === hash ? json(200, { batch: { id, jobs: batchJobs(store, id) } }) : fail(409, `Batch ID ${id} was already used for different content.`);
+      return before.hash === hash ? json(200, { batch: { id, jobs: batchJobs(store, ctx.config, id) } }) : fail(409, `Batch ID ${id} was already used for different content.`);
     }
     const planned = planJobs(items.length, presets, kind);
     if (planned.length > config.limits.batchJobs) {
@@ -344,7 +356,7 @@ export async function createBatch(req: Request, ctx: BatchContext): Promise<Resp
       if (unavailable.get(id, id)) return fail(409, "This batch has expired. Use a new batch ID to generate again.");
       const again = existingBatch(store, id);
       if (again) {
-        return again.hash === hash ? json(200, { batch: { id, jobs: batchJobs(store, id) } }) : fail(409, `Batch ID ${id} was already used for different content.`);
+        return again.hash === hash ? json(200, { batch: { id, jobs: batchJobs(store, ctx.config, id) } }) : fail(409, `Batch ID ${id} was already used for different content.`);
       }
       const unfinished = unfinishedJobs(store, "model");
       if (unfinished + planned.length > config.limits.unfinishedJobs) {
@@ -369,11 +381,12 @@ export async function createBatch(req: Request, ctx: BatchContext): Promise<Resp
         stagingDir = null;
         ctx.faults?.afterRename?.();
       }
-      return json(201, { batch: { id, jobs: batchJobs(store, id) } });
+      return json(201, { batch: { id, jobs: batchJobs(store, ctx.config, id) } });
     });
     return insert.immediate();
   } catch (e) {
     if (e instanceof HttpError) return json(e.status, { error: e.message });
+    if (e instanceof VoiceDesignError) return json(422, { error: e.message });
     throw e;
   } finally {
     if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });

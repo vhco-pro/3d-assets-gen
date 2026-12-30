@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { assetDir, removeComfyFiles } from "./files.ts";
-import type { JobRow } from "./jobs.ts";
+import { jobWithBatch, type JobRow } from "./jobs.ts";
 import type { Store } from "./store.ts";
 
 interface BatchRow {
@@ -17,7 +17,7 @@ export function readBatch(store: Store, id: string): BatchRow | null {
 }
 
 export function jobsInBatch(store: Store, id: string): JobRow[] {
-  return store.db.query<JobRow, [string]>("SELECT * FROM jobs WHERE batch_id = ? ORDER BY position").all(id);
+  return store.db.query<JobRow, [string]>(`${jobWithBatch} WHERE j.batch_id = ? ORDER BY j.position`).all(id);
 }
 
 export function batchRevision(batch: BatchRow, jobs: JobRow[]): string {

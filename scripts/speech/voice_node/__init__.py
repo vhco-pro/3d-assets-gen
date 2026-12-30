@@ -11,6 +11,7 @@ from aiohttp import web
 from server import PromptServer
 
 from .windows_job import WorkerJob
+from .worker import REVISION, STRUCTURED_PROTOCOL
 
 JOB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ROOT = Path(os.environ.get("LOCALAPPDATA", "")) / "AssetStudioSpeech"
@@ -21,8 +22,13 @@ TIMEOUT_SECONDS = 270
 
 
 def runtime_ready():
+    try:
+        revision = (MODEL / "revision.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
     return (
         os.name == "nt"
+        and revision == REVISION
         and PYTHON.is_file()
         and (ROOT / "runtime-ready").is_file()
         and (MODEL / "model.safetensors").is_file()
@@ -32,7 +38,7 @@ def runtime_ready():
 
 @PromptServer.instance.routes.get("/asset-studio/voice-ready")
 async def voice_ready(_request):
-    return web.json_response({"ready": runtime_ready()})
+    return web.json_response({"ready": runtime_ready(), "protocol": STRUCTURED_PROTOCOL, "revision": REVISION})
 
 
 def run_worker(request, output):

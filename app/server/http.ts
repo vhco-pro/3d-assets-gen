@@ -1,5 +1,6 @@
 // HTTP server: routing, authentication and the JSON API. The page and its assets are served by `static.ts`.
 import type { Server } from "bun";
+import { SPEECH_REVISION } from "../pipeline/speech.ts";
 import { signedModelPath, verifySignedModel } from "./arlink.ts";
 import { downloadAsset, speechAudio } from "./assets.ts";
 import { clientAddress, defaultTrustedPeers, FailureLimiter, makeCookieValue, readCookie, sameSecret, SESSION_COOKIE, sessionCookieHeader, verifyCookieValue } from "./auth.ts";
@@ -21,6 +22,7 @@ export type ComfyState = "reachable" | "offline" | "incompatible";
 export interface TrackerView {
   health(): { comfyui: ComfyState; version: string | null };
   speechReady?(): boolean;
+  structuredSpeechReady?(): boolean;
   queueInfo(promptId: string | null): QueueInfo | null;
   /** A small source image for an unfinished job, or null when there is none yet (Design > HTTP API). */
   sourcePreview(job: JobRow): string | null;
@@ -100,7 +102,13 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
 
     if (path === "/api/health" && req.method === "GET") {
       const h = tracker?.health() ?? { comfyui: "offline" as const, version: null };
-      return Response.json({ version: APP_VERSION, commit: APP_COMMIT, comfyui: h.comfyui, comfyuiVersion: h.version, speech: tracker?.speechReady?.() ?? false });
+      const speech = tracker?.speechReady?.() ?? false;
+      return Response.json({
+        version: APP_VERSION, commit: APP_COMMIT, comfyui: h.comfyui, comfyuiVersion: h.version, speech,
+        speechModes: speech ? ["design"] : [],
+        speechCheckpoints: speech ? { design: SPEECH_REVISION } : {},
+        structuredSpeech: tracker?.structuredSpeechReady?.() ?? false,
+      });
     }
     if (path === "/api/session" && req.method === "GET") {
       // Lets the page learn whether its cookie is valid without a failing call. It looks at the cookie
@@ -141,10 +149,10 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
       return presentedCredentials(req) ? failed() : err(401, signInMessage);
     }
 
-    if (path === "/api/batches" && req.method === "POST") return createBatch(req, { store, config, now, speechReady: tracker?.speechReady?.() ?? false });
+    if (path === "/api/batches" && req.method === "POST") return createBatch(req, { store, config, now, speechReady: tracker?.speechReady?.() ?? false, structuredSpeechReady: tracker?.structuredSpeechReady?.() ?? false });
     if (path === "/api/jobs" && req.method === "GET") {
       const media = url.searchParams.get("media") === "speech" ? "speech" : "model";
-      return Response.json({ jobs: listJobs(store, { state: url.searchParams.get("state"), batch: url.searchParams.get("batch"), media }, queueInfo, (r) => previewOf(r) !== null) });
+      return Response.json({ jobs: listJobs(store, config, { state: url.searchParams.get("state"), batch: url.searchParams.get("batch"), media }, queueInfo, (r) => previewOf(r) !== null) });
     }
     const audioMatch = /^\/api\/assets\/([^/]+)\/audio\.wav$/.exec(path);
     if (audioMatch && req.method === "GET") {
@@ -169,7 +177,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
       if (!UUID.test(id)) return err(404, "No such job.");
       if (!action && req.method === "GET") {
         const job = getJob(store, id);
-        return job ? Response.json({ job: jobView(job, job.state === "submitted" ? queueInfo(job.prompt_id) : null, previewOf(job) !== null) }) : err(404, "No such job.");
+        return job ? Response.json({ job: jobView(job, job.state === "submitted" ? queueInfo(job.prompt_id) : null, previewOf(job) !== null, config) }) : err(404, "No such job.");
       }
       if (action && req.method === "POST") {
         const result = action === "cancel" ? requestCancel(store, id) : retryJob(store, config, id, now());

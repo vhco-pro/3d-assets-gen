@@ -46,7 +46,8 @@ test("health is public and reveals only version, commit, ComfyUI state and speec
   const res = await call("GET", "/api/health");
   expect(res.status).toBe(200);
   const body = (await res.json()) as Record<string, unknown>;
-  expect(Object.keys(body).sort()).toEqual(["comfyui", "comfyuiVersion", "commit", "speech", "version"]);
+  expect(body).toMatchObject({ speechModes: [], speechCheckpoints: {}, structuredSpeech: false });
+  expect(Object.keys(body).sort()).toEqual(["comfyui", "comfyuiVersion", "commit", "speech", "speechCheckpoints", "speechModes", "structuredSpeech", "version"]);
 });
 
 test("every protected route refuses missing, wrong and forged credentials and accepts the bearer token", async () => {

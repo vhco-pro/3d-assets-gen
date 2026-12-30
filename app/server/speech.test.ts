@@ -3,8 +3,10 @@ import { FakeComfy } from "../fake-comfy/fake.ts";
 import { ComfyClient } from "./comfy.ts";
 import { assetRoutes } from "./export.ts";
 import { createServer } from "./http.ts";
-import { authHeaders, testDirs } from "./testkit.ts";
+import { authHeaders, TEST_TOKEN, testDirs } from "./testkit.ts";
 import { Tracker } from "./tracker.ts";
+import type { JobView } from "./jobs.ts";
+import { measureVoiceWave } from "./voice-wave.ts";
 
 test("directed speech uses the shared tracker, replays its batch and serves private WAV ranges", async () => {
   const dirs = testDirs();
@@ -119,7 +121,116 @@ test("directed speech uses the shared tracker, replays its batch and serves priv
     expect(unavailable.status).toBe(503);
   } finally {
     await server.stop();
+    fake.restart();
     fake.stop();
     dirs.cleanup();
   }
 });
+
+test("structured voice waits for a compatible worker and delivers verified measured WAVs", async () => {
+  const dirs = testDirs();
+  const fake = new FakeComfy({
+    inputDir: dirs.config.comfyInputDir.replace(/\/asset-studio$/, ""),
+    outputDir: dirs.config.comfyOutputDir.replace(/\/asset-studio$/, ""),
+  });
+  fake.start();
+  const config = { ...dirs.config, comfyuiUrl: fake.url };
+  let now = Date.now();
+  let tracker: Tracker | undefined;
+  const server = createServer(config, {
+    routes: assetRoutes(config),
+    tracker: (store) => (tracker = new Tracker({ store, config, comfy: new ComfyClient(fake.url), now: () => now })),
+  });
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(server.url + path, {
+    method: "POST", headers: authHeaders({ "content-type": "application/json", ...headers }), body: JSON.stringify(body),
+  });
+  const batch = crypto.randomUUID();
+  const list = async () => {
+    const res = await fetch(`${server.url}/api/jobs?media=speech&batch=${batch}`, { headers: authHeaders() });
+    return (await res.json() as { jobs: JobView[] }).jobs;
+  };
+  const submit = (body: unknown, id = batch) => post("/api/batches", body, { "x-batch-id": id });
+  const path = `/api/batches/${batch}`;
+  const request = {
+    kind: "speech", lines: ["Wait (softly) here.", "Follow me. [breath]"], takes: 1,
+    language: "English", generation_tuning: { seed: 4294967295, top_p: 1 },
+    voice_identity: { timbre: "warm" }, output: { sample_rate: 48000 },
+  };
+  try {
+    await tracker?.tick();
+    expect(await (await fetch(`${server.url}/api/health`)).json()).toMatchObject({
+      structuredSpeech: true, speechModes: ["design"],
+    });
+    expect((await submit({ ...request, mode: "clone" })).status).toBe(422);
+    expect((await submit({ ...request, lines: ["[laughs]"] })).status).toBe(422);
+    expect((await submit({ ...request, text: "Hello." })).status).toBe(422);
+    const created = await submit(request);
+    expect(created.status).toBe(201);
+    const first = (await list())[0];
+    if (!first) throw new Error("Missing first dialogue job");
+    expect(await list()).toMatchObject([
+      { prompt: "Wait here.", seed: 4294967295, mode: "design", sample_rate: null, duration_sec: null },
+      { prompt: "Follow me.", seed: 0, mode: "design", sample_rate: null, duration_sec: null },
+    ]);
+    const deterministic = await submit(request, crypto.randomUUID());
+    expect((await deterministic.json() as { batch: { jobs: JobView[] } }).batch.jobs.map((job) => job.seed)).toEqual([4294967295, 0]);
+    expect((await submit(request)).status).toBe(200);
+    expect((await submit({ ...request, output: { sample_rate: 24000 } })).status).toBe(409);
+
+    fake.speechProtocol = 1;
+    now += 10_001;
+    await tracker?.tick();
+    expect(await (await fetch(`${server.url}/api/health`)).json()).toMatchObject({
+      speech: true, structuredSpeech: false, speechModes: ["design"],
+    });
+    expect((await submit(request, crypto.randomUUID())).status).toBe(503);
+    expect((await submit({ kind: "speech", text: "Legacy (unchanged).", direction: "Quiet.", takes: 1 }, crypto.randomUUID())).status).toBe(201);
+    expect((await post(`/api/jobs/${first.id}/cancel`, {})).status).toBe(202);
+    await tracker?.tick();
+    expect((await list())[0]?.state).toBe("cancelled");
+    expect((await post(`/api/jobs/${first.id}/retry`, {})).status).toBe(202);
+    for (let i = 0; i < 10; i++) {
+      await tracker?.tick();
+      await Bun.sleep(30);
+    }
+    expect((await list()).map((job) => job.state)).toEqual(["pending", "pending"]);
+
+    fake.speechProtocol = 2;
+    now += 10_001;
+    for (let i = 0; i < 60; i++) {
+      await tracker?.tick();
+      if ((await list()).every((job) => job.state === "done")) break;
+      await Bun.sleep(30);
+    }
+    expect(await list()).toMatchObject([
+      { id: first.id, state: "done", sample_rate: 48000, duration_sec: 1, seed: first.seed, generation_tuning: { top_p: 1, max_new_tokens: 384 } },
+      { state: "done", sample_rate: 48000, duration_sec: 1 },
+    ]);
+    expect((await fetch(server.url + path + "/transfer", { method: "POST" })).status).toBe(401);
+    const transfer = await post(path + "/transfer", {});
+    expect(transfer.status).toBe(200);
+    const manifest = await transfer.json() as { id: string; files: { name: string; url: string }[] };
+    expect(manifest.files.map((file) => file.name)).toEqual(["line-001-take-1.wav", "line-002-take-1.wav"]);
+    const reported = await Promise.all(manifest.files.map(async ({ name, url }) => {
+      const file = await fetch(server.url + url, { headers: authHeaders() });
+      expect(file.status).toBe(200);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      expect(measureVoiceWave(bytes)).toEqual({ sample_rate: 48000, duration_sec: 1 });
+      return { name, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") };
+    }));
+    expect((await post(path + "/receipt", { id: manifest.id, files: reported.slice(1) })).status).toBe(409);
+    expect(await (await post(path + "/receipt", { id: manifest.id, files: reported })).json()).toEqual({ verified: true, deleteAt: null });
+    expect((await list()).every((job) => job.batchDeleteAt === null && job.state === "done")).toBe(true);
+    const client = Bun.spawn(["python3", "scripts/download-batch.py", server.url, batch, dirs.root], {
+      env: { ...process.env, ASSET_STUDIO_TOKEN: TEST_TOKEN }, stdout: "pipe", stderr: "pipe",
+    });
+    const output = await new Response(client.stdout).json() as { verified: boolean; files: number };
+    expect(await client.exited).toBe(0);
+    expect(output).toMatchObject({ verified: true, files: 2 });
+  } finally {
+    await server.stop();
+    fake.restart();
+    fake.stop();
+    dirs.cleanup();
+  }
+}, 15_000);

@@ -1,7 +1,9 @@
+import { statSync } from "node:fs";
 import { baseName } from "./assets.ts";
 import type { Config } from "./config.ts";
-import { completeAsset } from "./files.ts";
+import { completeAsset, speechAsset } from "./files.ts";
 import { batchRevision, holdBatchFiles, jobsInBatch, readBatch, settled } from "./retention.ts";
+import { speechPosition, type JobRow } from "./jobs.ts";
 import type { Store } from "./store.ts";
 
 const DAY_MS = 86_400_000;
@@ -22,15 +24,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function deliveryFiles(config: Config, job: JobRow): { name: string; url: string; path: string }[] {
+  if (job.media === "speech") {
+    const path = speechAsset(config, job.id);
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return [];
+    const { speechLine, speechTake } = speechPosition(job);
+    return [{
+      name: `line-${String(speechLine).padStart(3, "0")}-take-${String(speechTake)}.wav`,
+      url: `/api/assets/${job.id}/audio.wav`,
+      path,
+    }];
+  }
+
+  const asset = completeAsset(config, job.id);
+  if (!asset) return [];
+  const name = baseName(job);
+  const extension = asset.source.slice(asset.source.lastIndexOf("."));
+  return [
+    { name: `${name}.glb`, url: `/api/assets/${job.id}/model.glb`, path: asset.glb },
+    { name: `${name}${extension}`, url: `/api/assets/${job.id}/source`, path: asset.source },
+  ];
+}
+
 export function batchDelivery(config: Config, now: () => number) {
   const transfers = new Map<string, Transfer>();
   let preparing = 0;
 
   return async (req: Request, store: Store, batchId: string, action: string): Promise<Response | null> => {
     const batch = readBatch(store, batchId);
-    if (!batch || batch.media !== "model" || batch.purging) return Response.json({ error: "No such batch." }, { status: 404 });
+    if (!batch || batch.purging) return Response.json({ error: "No such batch." }, { status: 404 });
 
-    if (action === "receipt" && req.method === "DELETE") {
+    if (batch.media === "model" && action === "receipt" && req.method === "DELETE") {
       const cancelled = store.db.run("UPDATE batches SET verified_at = NULL, delete_at = NULL, receipt_version = receipt_version + 1 WHERE id = ? AND purging = 0 AND delete_at IS NOT NULL", [batchId]);
       if (readBatch(store, batchId)?.purging) return conflict("Batch cleanup has already started.");
       if (cancelled.changes) {
@@ -57,14 +81,8 @@ export function batchDelivery(config: Config, now: () => number) {
         const files: { name: string; url: string }[] = [];
         const checksums = new Map<string, string>();
         for (const job of jobs.filter((job) => job.state === "done")) {
-          const asset = completeAsset(config, job.id);
-          if (!asset) return conflict("An asset is missing. The batch cannot be verified.");
-          const name = baseName(job);
-          const extension = asset.source.slice(asset.source.lastIndexOf("."));
-          const entries = [
-            { name: `${name}.glb`, url: `/api/assets/${job.id}/model.glb`, path: asset.glb },
-            { name: `${name}${extension}`, url: `/api/assets/${job.id}/source`, path: asset.source },
-          ];
+          const entries = deliveryFiles(config, job);
+          if (!entries.length) return conflict("An asset is missing. The batch cannot be verified.");
           for (const entry of entries) {
             // Reserve a distinct filename even if two jobs share the same short ID prefix.
             const filename = checksums.has(entry.name) ? `${job.id}${entry.name.slice(entry.name.lastIndexOf("."))}` : entry.name;
@@ -75,7 +93,7 @@ export function batchDelivery(config: Config, now: () => number) {
           }
         }
         const current = readBatch(store, batchId);
-        if (!current || current.media !== "model" || current.purging || revision !== batchRevision(current, jobsInBatch(store, batchId))) {
+        if (!current || current.media !== batch.media || current.purging || revision !== batchRevision(current, jobsInBatch(store, batchId))) {
           return conflict("The batch changed. Start the download again.");
         }
         const id = crypto.randomUUID();
@@ -109,10 +127,14 @@ export function batchDelivery(config: Config, now: () => number) {
       const receipt = store.db.transaction(() => {
         const current = readBatch(store, batchId);
         const jobs = jobsInBatch(store, batchId);
-        if (!current || current.media !== "model" || current.purging || !settled(jobs) || transfer.revision !== batchRevision(current, jobs)) {
+        if (!current || current.media !== batch.media || current.purging || !settled(jobs) || transfer.revision !== batchRevision(current, jobs)) {
           return conflict("The batch changed. Start the download again.");
         }
         const time = now();
+        if (current.media === "speech") {
+          store.db.run("UPDATE batches SET verified_at = ? WHERE id = ?", [time, batchId]);
+          return Response.json({ verified: true, deleteAt: null });
+        }
         const deleteAt = current.delete_at ?? time + config.retentionDays * DAY_MS;
         if (current.delete_at === null) store.db.run("UPDATE batches SET verified_at = ?, delete_at = ? WHERE id = ?", [time, deleteAt, batchId]);
         return Response.json({ deleteAt: new Date(deleteAt).toISOString() });
