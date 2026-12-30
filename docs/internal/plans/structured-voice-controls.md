@@ -52,7 +52,9 @@ Return `mode`, `compiled_instruct`, `language`, `seed`, `checkpoint_revision`, `
 
 Keep schema 4. Store structured batch settings in the existing batch metadata and measured audio metadata beside the collected WAV, committed together before marking the take done. Rehearse switching back to the current signed release while preserving completed rows and files produced by the candidate. Keep the previous worker available for rollback and drain structured work before reversing the app or worker.
 
-Advertise available speech modes and checkpoint revisions in public health. Enable structured requests only when the installed worker advertises support for the structured protocol. Unconfigured modes and character persistence return a clear API error. Worker requests use only existing server-generated job and attempt paths. Keep one isolated kill-on-close worker per take in Phase 1, release it before the next ComfyUI job and preserve model unload, cancellation and timeout behavior.
+Advertise available speech modes and checkpoint revisions in public health. Enable structured admission and GPU submission only while the worker advertises the structured protocol. A structured job queued before capability loss, including a retry, waits pending until support returns. The new worker accepts legacy queue requests from the deployed app. The new app continues to submit legacy requests to the old worker. A structured worker request uses a versioned envelope without the legacy top-level `direction` field, so the old worker fails before generating if capability changes between the tracker check and execution.
+
+Worker requests use only existing server-generated job and attempt paths. Keep one isolated kill-on-close worker per take in Phase 1, release it before the next ComfyUI job and preserve model unload, cancellation and timeout behavior.
 
 The transfer endpoint lists authenticated WAV links with unique line and take filenames. Its matching receipt verifies the saved checksums and rejects stale or incomplete transfers. Voice receipts keep WAVs available for audition, export and later character references. The existing 3D receipt continues to start its cleanup period. Keep dialogue, instructions and credentials out of operational logs.
 
@@ -71,7 +73,7 @@ The transfer endpoint lists authenticated WAV links with unique line and take fi
 | AC-01, AC-02 | Pure compiler tests and API integration tests for exact legacy replay, defaults, invalid structured controls, deterministic seeds and retry. |
 | AC-03 | Worker protocol tests and an authorized Windows GPU run. Decode a real WAV at each supported rate and compare its header and duration with the job metadata. |
 | AC-04 | Exercise the authenticated endpoints and the client script against an isolated stack. Verify a correct receipt, rejection of a stale or wrong receipt, and the unchanged voice ZIP and 3D delivery journeys. |
-| AC-05 | Exercise missing and older worker capability responses, cancellation and existing-data upgrades against the fake. Rehearse upgrade and rollback with the currently deployed image, candidate image and retained candidate WAVs on disposable data. Verify the isolated Windows worker update and check the private site after deployment. |
+| AC-05 | Exercise both legacy/structured app and worker pairings, capability loss between enqueue, retry and submission, explicit refusal of the new envelope on the legacy worker, cancellation, and existing-data upgrades against the fake. Rehearse upgrade and rollback with the currently deployed image, candidate image and retained candidate WAVs on disposable data. Verify the isolated Windows worker update and check the private site after deployment. |
 
 ## Tasks
 
@@ -88,6 +90,15 @@ None for Phase 1. The Windows worker update, any needed idle ComfyUI restart and
 
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-30 | R-1 | spec | `75d3311` | inherited | procedural | 3 blocking findings |
+
+### R-1
+
+Three blocking findings in `75d3311`:
+
+1. **AC-01 and AC-02 lack an exact API contract.** Define the attachment’s request and response keys, accepted languages and tuning ranges, seed overflow, direction precedence, and which Phase 2 fields Phase 1 rejects. The attachment shows `max_new_tokens: 2048`, while the existing worker hard-codes `384`. Set the intended limit and test it explicitly.
+2. **AC-02 and AC-05 need scheduler-side protocol gating.** Admission checks alone leave structured jobs queued before a worker downgrade or restart vulnerable to silent fallback. The old worker hard-codes English and 24 kHz. Require queued and retried structured jobs to wait or fail visibly on a legacy worker, and test that legacy jobs still run across both deployment pairings.
+3. **AC-05 promises rollback without loss but tests only upgrade and post-deploy health.** Specify the metadata storage and schema strategy, then test rollback using the deployed baseline and a WAV created after the upgrade. The existing schema rollback restores a pre-upgrade database, so a newer WAV can survive on disk while its job row disappears.
 
 ## Sources
 
