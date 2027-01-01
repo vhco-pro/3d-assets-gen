@@ -9,6 +9,7 @@ import type { Config } from "./config.ts";
 import { completeAsset } from "./files.ts";
 import { getJob, jobView, listJobs, requestCancel, retryJob, type JobRow, type QueueInfo } from "./jobs.ts";
 import { openStore, type Store } from "./store.ts";
+import { createTokenStore, TokenStoreError } from "./tokens.ts";
 import { APP_COMMIT, APP_VERSION } from "./version.ts";
 import { finishWorkOS, startWorkOS, WORKOS_CALLBACK, WORKOS_LOGIN, workosSessionKey, type WorkOSFetch } from "./workos.ts";
 import { createReporter } from "../cli/report.ts";
@@ -54,8 +55,15 @@ export interface RunningServer {
   stop(): Promise<void>;
 }
 
-function err(status: number, message: string): Response {
-  return Response.json({ error: message }, { status });
+function err(status: number, message: string, headers?: Record<string, string>): Response {
+  return Response.json({ error: message }, { status, ...(headers ? { headers } : {}) });
+}
+
+function readBearerToken(req: Request): string | null {
+  const auth = req.headers.get("authorization");
+  if (!auth) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(auth.trim());
+  return match?.[1] ?? null;
 }
 
 export function createServer(config: Config, opts: ServerOptions = {}): RunningServer {
@@ -63,8 +71,14 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
   const workos = config.workos;
   const sessionKey = workos ? workosSessionKey(workos) : config.token;
   const modelKey = workos?.sessionSecret ?? config.token;
-  const signInMessage = workos ? "Sign in with WorkOS." : "Sign in with the access token.";
+  const bearerTokens: readonly string[] = workos
+    ? [...(config.apiTokens ?? [])]
+    : [...new Set([config.token, ...(config.apiTokens ?? [])])];
+  const signInMessage = workos
+    ? "Sign in with WorkOS or send an Authorization: Bearer <token> header."
+    : "Sign in with the access token or send an Authorization: Bearer <token> header.";
   const store = openStore(config.dataDir);
+  const tokenStore = createTokenStore(config.dataDir, now);
   const trusted = opts.trustedPeers ?? defaultTrustedPeers();
   const limiter = new FailureLimiter(now);
   const tracker = opts.tracker ? opts.tracker(store) : null;
@@ -78,9 +92,19 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
   }
 
   function authorised(req: Request): boolean {
-    const auth = req.headers.get("authorization");
-    if (!workos && auth?.startsWith("Bearer ")) return sameSecret(auth.slice(7), config.token);
+    const bearer = readBearerToken(req);
+    if (bearer !== null) {
+      let matched = false;
+      for (const candidate of bearerTokens) {
+        if (sameSecret(bearer, candidate)) matched = true;
+      }
+      if (matched || tokenStore.verify(bearer)) return true;
+    }
     return hasSession(req);
+  }
+
+  function unauthorised(message: string): Response {
+    return err(401, message, { "www-authenticate": 'Bearer realm="Asset Studio"' });
   }
 
   function presentedCredentials(req: Request): boolean {
@@ -97,7 +121,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
     const failed = (): Response => {
       if (limiter.overLimit(client)) return err(429, "Too many failed sign-in attempts; wait a minute.");
       limiter.record(client);
-      return err(401, signInMessage);
+      return unauthorised(signInMessage);
     };
 
     if (path === "/api/health" && req.method === "GET") {
@@ -122,7 +146,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
       if (path === WORKOS_CALLBACK) return finishWorkOS(req, url, workos, sessionKey, now, opts.workosFetch ?? fetch);
     }
     if (path === "/api/session" && req.method === "POST") {
-      if (workos) return err(405, signInMessage);
+      if (workos) return err(405, "Sign in with WorkOS.");
       let token: unknown;
       try {
         token = ((await req.json()) as { token?: unknown }).token;
@@ -147,7 +171,40 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
       return res;
     }
     if (!authorised(req)) {
-      return presentedCredentials(req) ? failed() : err(401, signInMessage);
+      return presentedCredentials(req) ? failed() : unauthorised(signInMessage);
+    }
+
+    if (path === "/api/tokens" && req.method === "GET") {
+      return Response.json(
+        {
+          tokens: tokenStore.list(),
+          authMode: workos ? "workos" : "token",
+          staticCount: config.apiTokens?.length ?? 0,
+        },
+        { headers: { "cache-control": "no-store" } },
+      );
+    }
+    if (path === "/api/tokens" && req.method === "POST") {
+      let rawName: unknown;
+      try {
+        rawName = ((await req.json()) as { name?: unknown }).name;
+      } catch {
+        return err(400, "Request body must be valid JSON.");
+      }
+      if (typeof rawName !== "string") return err(422, "name must be a string.");
+      try {
+        const created = tokenStore.create(rawName);
+        return Response.json(created, { status: 201, headers: { "cache-control": "no-store" } });
+      } catch (e) {
+        if (e instanceof TokenStoreError) return err(e.status, e.message);
+        throw e;
+      }
+    }
+    const tokenMatch = /^\/api\/tokens\/([^/]+)$/.exec(path);
+    if (tokenMatch && req.method === "DELETE") {
+      const id = tokenMatch[1] ?? "";
+      if (!UUID.test(id)) return err(404, "No such API token.");
+      return tokenStore.revoke(id) ? new Response(null, { status: 204 }) : err(404, "No such API token.");
     }
 
     if (path === "/api/batches" && req.method === "POST") return createBatch(req, { store, config, now, speechReady: tracker?.speechReady?.() ?? false, structuredSpeechReady: tracker?.structuredSpeechReady?.() ?? false });

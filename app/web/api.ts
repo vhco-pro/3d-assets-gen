@@ -229,3 +229,43 @@ export async function submitBatchChecksums(id: string, transferId: string, files
 export async function cancelBatchDeletion(id: string): Promise<void> {
   await call(`/api/batches/${id}/receipt`, { method: "DELETE" });
 }
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface TokensResponse {
+  tokens: ApiToken[];
+  authMode: "workos" | "token";
+  staticCount: number;
+}
+
+export async function fetchTokens(signal?: AbortSignal): Promise<TokensResponse> {
+  const body: unknown = await (await call("/api/tokens", { cache: "no-store" }, signal)).json();
+  if (!isRecord(body) || !Array.isArray(body.tokens)) throw new ApiError(0, "Unexpected token list.");
+  return {
+    tokens: body.tokens as ApiToken[],
+    authMode: body.authMode === "workos" ? "workos" : "token",
+    staticCount: typeof body.staticCount === "number" ? body.staticCount : 0,
+  };
+}
+
+export async function createToken(name: string): Promise<{ token: string; record: ApiToken }> {
+  const body: unknown = await (await call("/api/tokens", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  })).json();
+  if (!isRecord(body) || typeof body.token !== "string" || !isRecord(body.record)) {
+    throw new ApiError(0, "Unexpected token creation response.");
+  }
+  return body as unknown as { token: string; record: ApiToken };
+}
+
+export async function revokeToken(id: string): Promise<void> {
+  await call(`/api/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}

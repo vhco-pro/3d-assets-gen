@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, loadConfig, workosFromEnv } from "./config.ts";
+import { apiTokensFromEnv, ConfigError, loadConfig, workosFromEnv } from "./config.ts";
 
 const TOKEN = "ZGV2LXRva2VuLW5vdC1mb3ItcHJvZHVjdGlvbi0wMDA";
 let dir: string;
@@ -67,4 +67,25 @@ test("WorkOS mode requires a complete configuration and an exact HTTPS callback"
     expect(() => workosFromEnv({ ...env, WORKOS_REDIRECT_URI: uri })).toThrow(ConfigError);
   }
   expect(() => workosFromEnv({ ...env, WORKOS_ALLOWED_EMAILS: "owner@example.com,*@*" })).toThrow(ConfigError);
+});
+
+test("api_tokens in config.yaml and ASSET_STUDIO_API_TOKENS validate and deduplicate tokens", () => {
+  const apiTokenA = "A".repeat(43);
+  const apiTokenB = "B".repeat(43);
+  const cfg = loadConfig(write([
+    `token: ${TOKEN}`,
+    "api_tokens:",
+    `  - ${apiTokenA}`,
+    `  - ${apiTokenB}`,
+    `  - ${apiTokenA}`,
+    "",
+  ].join("\n")));
+  expect(cfg.apiTokens).toEqual([apiTokenA, apiTokenB]);
+  expect(() => loadConfig(write(`token: ${TOKEN}\napi_tokens: ${apiTokenA}\n`))).toThrow(ConfigError);
+  expect(() => loadConfig(write(`token: ${TOKEN}\napi_tokens:\n  - too-short\n`))).toThrow(ConfigError);
+
+  expect(apiTokensFromEnv({})).toEqual([]);
+  expect(apiTokensFromEnv({ ASSET_STUDIO_API_TOKENS: "" })).toEqual([]);
+  expect(apiTokensFromEnv({ ASSET_STUDIO_API_TOKENS: ` ${apiTokenA} , ${apiTokenB}, ${apiTokenA} ` })).toEqual([apiTokenA, apiTokenB]);
+  expect(() => apiTokensFromEnv({ ASSET_STUDIO_API_TOKENS: `${apiTokenA},short` })).toThrow(ConfigError);
 });

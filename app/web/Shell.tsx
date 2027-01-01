@@ -1,18 +1,18 @@
 // Desktop section links and the phone shell share the same workspace labels and icons.
-import { ArrowLeft, Box, Images, Layers3, ListOrdered, Mic, PanelLeft, SquarePen } from "lucide-react";
+import { ArrowLeft, Box, Images, KeyRound, Layers3, ListOrdered, Mic, PanelLeft, SquarePen } from "lucide-react";
 import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import type { Job } from "./api.ts";
 import { ErrorText, label, plural, qualityText, useSelection } from "./common.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
-import { TABS, tabHref, type Tab } from "./nav.ts";
+import { TABS, tabHref, type Screen, type Tab } from "./nav.ts";
 
-const TITLES: Record<Tab, string> = { create: "Create", voice: "Voice", queue: "Queue", library: "Library" };
+const TITLES: Record<Screen, string> = { create: "Create", voice: "Voice", queue: "Queue", library: "Library", tokens: "API tokens" };
 const ICONS: Record<Tab, typeof Images> = { create: SquarePen, voice: Mic, queue: ListOrdered, library: Images };
 
 const SECTIONS = { create: "workspace-title", queue: "queue-heading", library: "library-heading" } as const;
 const DESKTOP_TABS = ["create", "queue", "library"] as const;
-type DesktopMode = "workspace" | "voice" | "batches";
+type DesktopMode = "workspace" | "voice" | "batches" | "tokens";
 
 export function Brand(): ReactNode {
   return (
@@ -34,7 +34,7 @@ function currentSection(): (typeof DESKTOP_TABS)[number] {
 
 export function DesktopShell({ mode, status, settings, children }: { mode: DesktopMode; status: ReactNode; settings: ReactNode; children: ReactNode }): ReactNode {
   const section = useSyncExternalStore(subscribeToSection, currentSection);
-  const title = mode === "workspace" ? TITLES[section] : mode === "voice" ? "Voice" : "Batches";
+  const title = mode === "workspace" ? TITLES[section] : mode === "voice" ? "Voice" : mode === "batches" ? "Batches" : "API tokens";
   const [collapsed, setCollapsed] = useState(false);
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
@@ -62,6 +62,10 @@ export function DesktopShell({ mode, status, settings, children }: { mode: Deskt
             <Layers3 size={17} aria-hidden="true" />
             <span>Batches</span>
           </a>
+          <a href={tabHref("tokens")} aria-current={mode === "tokens" ? "page" : undefined} aria-label="API tokens" title={collapsed ? "API tokens" : undefined}>
+            <KeyRound size={17} aria-hidden="true" />
+            <span>API tokens</span>
+          </a>
         </nav>
         {status && <footer className="workspace-status">{status}</footer>}
       </aside>
@@ -83,7 +87,7 @@ export function DesktopShell({ mode, status, settings, children }: { mode: Deskt
   );
 }
 
-function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void }): ReactNode {
+function TabBar({ current, onTab }: { current: Screen; onTab: (tab: Screen) => void }): ReactNode {
   const click = (tab: Tab) => (e: MouseEvent<HTMLAnchorElement>): void => {
     // A plain click switches in place; a modified click keeps the browser's own behaviour.
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -107,13 +111,25 @@ function TabBar({ current, onTab }: { current: Tab; onTab: (tab: Tab) => void })
 }
 
 /** The shell around one screen. `onAssetBack` set means the Asset page is open and the top bar has a Library back button. */
-export function PhoneShell({ tab, onTab, onAssetBack, banners, children }: { tab: Tab; onTab: (tab: Tab) => void; onAssetBack: (() => void) | null; banners: ReactNode; children: ReactNode }): ReactNode {
+export function PhoneShell({ tab, onTab, onAssetBack, banners, children }: { tab: Screen; onTab: (tab: Screen) => void; onAssetBack: (() => void) | null; banners: ReactNode; children: ReactNode }): ReactNode {
   return (
     <div className="phone">
-      <header className="phone-top">
+      <header className="phone-top justify-between">
         {onAssetBack ? (
           <Button type="button" variant="ghost" size="lg" className="-ml-3 px-3" onClick={onAssetBack}><ArrowLeft aria-hidden="true" /> Library</Button>
         ) : <Brand />}
+        {!onAssetBack && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-lg"
+            aria-label="API tokens"
+            aria-current={tab === "tokens" ? "page" : undefined}
+            onClick={() => { onTab(tab === "tokens" ? "create" : "tokens"); }}
+          >
+            <KeyRound size={18} aria-hidden="true" />
+          </Button>
+        )}
       </header>
       <main className="phone-main">
         {!onAssetBack && <h1 className="workspace-title">{TITLES[tab]}</h1>}
