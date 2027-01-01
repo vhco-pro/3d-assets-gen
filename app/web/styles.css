@@ -226,9 +226,9 @@ p { margin: 0; }
   border-radius: 50%;
   background: currentColor;
 }
-.connection-dot[data-state="reachable"] { background: #34d39c; box-shadow: 0 0 0 3px rgb(52 211 156 / 18%); }
-.connection-dot[data-state="incompatible"] { background: #f5b544; box-shadow: 0 0 0 3px rgb(245 181 68 / 18%); }
-.connection-dot[data-state="offline"] { background: #ff6b6b; box-shadow: 0 0 0 3px rgb(255 107 107 / 18%); }
+.connection-dot[data-state="reachable"] { background: var(--primary); box-shadow: 0 0 0 3px rgb(120 171 255 / 18%); }
+.connection-dot[data-state="incompatible"] { background: currentColor; opacity: .75; }
+.connection-dot[data-state="offline"] { background: currentColor; opacity: .45; }
 .workspace-body {
   display: flex;
   min-width: 0;
