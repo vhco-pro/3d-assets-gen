@@ -229,3 +229,72 @@ export async function submitBatchChecksums(id: string, transferId: string, files
 export async function cancelBatchDeletion(id: string): Promise<void> {
   await call(`/api/batches/${id}/receipt`, { method: "DELETE" });
 }
+
+export interface Settings {
+  version: string;
+  commit: string;
+  platform: string;
+  authMode: "workos" | "token";
+  listen: string;
+  comfyuiUrl: string;
+  comfyInputDir: string;
+  comfyOutputDir: string;
+  dataDir: string;
+  retentionDays: number;
+  configPath: string | null;
+  configWritable: boolean;
+  staticApiTokenCount: number;
+}
+
+export interface SettingsPatch {
+  comfyuiUrl: string;
+  comfyInputDir: string;
+  comfyOutputDir: string;
+  retentionDays: number;
+}
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export async function fetchSettings(signal?: AbortSignal): Promise<Settings> {
+  const body: unknown = await (await call("/api/settings", { cache: "no-store" }, signal)).json();
+  if (!isRecord(body) || typeof body.comfyuiUrl !== "string") throw new ApiError(0, "Unexpected settings response.");
+  return body as unknown as Settings;
+}
+
+export async function saveSettings(patch: SettingsPatch): Promise<Settings> {
+  const body: unknown = await (await call("/api/settings", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  })).json();
+  if (!isRecord(body) || typeof body.comfyuiUrl !== "string") throw new ApiError(0, "Unexpected settings response.");
+  return body as unknown as Settings;
+}
+
+export async function fetchTokens(signal?: AbortSignal): Promise<ApiToken[]> {
+  const body: unknown = await (await call("/api/tokens", { cache: "no-store" }, signal)).json();
+  if (!isRecord(body) || !Array.isArray(body.tokens)) throw new ApiError(0, "Unexpected token list.");
+  return body.tokens as ApiToken[];
+}
+
+export async function createToken(name: string): Promise<{ token: string; record: ApiToken }> {
+  const body: unknown = await (await call("/api/tokens", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  })).json();
+  if (!isRecord(body) || typeof body.token !== "string" || !isRecord(body.record)) {
+    throw new ApiError(0, "Unexpected token creation response.");
+  }
+  return body as unknown as { token: string; record: ApiToken };
+}
+
+export async function revokeToken(id: string): Promise<void> {
+  await call(`/api/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}

@@ -16,8 +16,9 @@ import { Switch } from "./components/ui/switch.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group.tsx";
 import { NotifySwitch, useNotifications } from "./notify.tsx";
-import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUERY, type Route, type Tab } from "./nav.ts";
+import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUERY, type Route, type Screen } from "./nav.ts";
 import { estimates, formatDuration } from "./queue.ts";
+import { SettingsPage } from "./Settings.tsx";
 import { Brand, DesktopShell, PhoneLibrary, PhoneShell } from "./Shell.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Voice, VoiceBatches } from "./Voice.tsx";
@@ -185,7 +186,7 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
   const assetJob = route.asset ? (done.find((j) => j.id === route.asset) ?? null) : null;
   const assetGone = route.asset !== null && !jobs.isPending && assetJob === null;
 
-  const goTab = (tab: Tab): void => {
+  const goTab = (tab: Screen): void => {
     replaceUrl(tabHref(tab));
     setRoute({ tab, asset: null });
     window.scrollTo(0, 0);
@@ -218,6 +219,33 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         <div data-banner="offline" role="status">
           <strong data-testid="comfy-banner-term">ComfyUI offline</strong>
           <span>Jobs wait until it answers again.</span>
+          <Collapsible className="basis-full">
+            <CollapsibleTrigger asChild>
+              <button type="button" className="inline-flex items-center gap-1 text-sm underline underline-offset-2">
+                Setup help <ChevronDown className="size-3.5" aria-hidden="true" />
+              </button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-2 grid gap-1.5 text-sm text-foreground">
+              <p>
+                Asset Studio connects to a local or remote ComfyUI server (default <code>http://127.0.0.1:8188</code>).
+              </p>
+              <ol className="list-decimal space-y-1 pl-5">
+                <li>
+                  Install and start{" "}
+                  <a className="underline" href="https://www.comfy.org/download" target="_blank" rel="noreferrer">
+                    ComfyUI Desktop
+                  </a>{" "}
+                  (or start your own ComfyUI server on port 8188).
+                </li>
+                <li>This banner disappears automatically as soon as ComfyUI answers.</li>
+                <li>
+                  Running ComfyUI on another port, folder, or GPU PC? Update it in{" "}
+                  <a className="underline" href={tabHref("settings")}>Settings</a> or edit{" "}
+                  <code>%LOCALAPPDATA%\AssetStudio\config.yaml</code>.
+                </li>
+              </ol>
+            </CollapsibleContent>
+          </Collapsible>
         </div>
       )}
       {comfy === "incompatible" && (
@@ -235,6 +263,8 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     let content: ReactNode;
     if (route.asset !== null) {
       content = assetJob ? <AssetPage job={assetJob} onLibrary={phoneLibrary} onRemix={() => { startRemix(assetJob); goTab("create"); }} /> : assetGone ? <AssetGone onLibrary={phoneLibrary} /> : <p className="text-muted-foreground">Loading…</p>;
+    } else if (route.tab === "settings") {
+      content = <SettingsPage health={health.data} onUnauthorised={onUnauthorised} />;
     } else if (route.tab === "voice") {
       content = <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />;
     } else if (route.tab === "queue") {
@@ -258,21 +288,36 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     );
   }
 
-  const mode = route.tab === "voice" ? "voice" : route.tab === "queue" ? "batches" : "workspace";
+  const mode = route.tab === "voice" ? "voice" : route.tab === "queue" ? "batches" : route.tab === "settings" ? "settings" : "workspace";
   const dialog = preview ?? (assetJob ? { job: assetJob, opener: null } : null);
   return (
     <>
       <DesktopShell
         mode={mode}
-        status={comfy === "reachable" && (
-          <p className="flex items-center gap-2">
-            <span className="connection-dot" aria-hidden="true" />
-            <span>{`ComfyUI ${health.data?.comfyuiVersion ?? ""} ready`}</span>
-          </p>
+        status={comfy && (
+          <a href={tabHref("settings")} className="workspace-status-link">
+            <span className="connection-dot" data-state={comfy} aria-hidden="true" />
+            <span>
+              {comfy === "reachable"
+                ? `ComfyUI ${health.data?.comfyuiVersion ?? ""} ready`
+                : comfy === "incompatible"
+                  ? "ComfyUI incompatible"
+                  : "ComfyUI offline"}
+            </span>
+          </a>
         )}
         settings={<div className="workspace-notifications" data-testid="notifications"><NotifySwitch n={notifications} /></div>}
       >
         {mode !== "workspace" && banners}
+        {mode === "settings" && (
+          <section className="grid w-full max-w-4xl gap-5">
+            <div className="workspace-intro">
+              <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>Settings</h1>
+              <p>Manage agent API tokens, ComfyUI connection, and storage folders.</p>
+            </div>
+            <SettingsPage health={health.data} onUnauthorised={onUnauthorised} />
+          </section>
+        )}
         {mode === "voice" && (
           <section className="grid w-full max-w-3xl gap-5">
             <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>Voice</h1>

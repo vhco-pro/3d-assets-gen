@@ -78,7 +78,9 @@ function statusMessage(status: Record<string, unknown>): string | null {
 
 export class ComfyClient {
   readonly timeoutMs: number;
-  constructor(readonly baseUrl: string, opts: { timeoutMs?: number } = {}) {
+  baseUrl: string;
+  constructor(baseUrl: string, opts: { timeoutMs?: number } = {}) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.timeoutMs = opts.timeoutMs ?? 10_000;
   }
 

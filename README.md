@@ -14,6 +14,47 @@ triangles with 4096 textures, more sampler steps and a finer remesh, about 10 mi
 The feature documents are [docs/internal/plans/asset-studio.md](docs/internal/plans/asset-studio.md) and,
 for the phone app, [docs/internal/plans/asset-studio-mobile.md](docs/internal/plans/asset-studio-mobile.md).
 
+## Install on Windows
+
+### Option 1: Windows Installer (recommended)
+
+1. Download `AssetStudio-<version>-Setup.exe` from the [GitHub Releases](https://github.com/vhco-pro/3d-assets-gen/releases) page and run it. No administrator rights, Docker, or Bun installation are needed.
+2. Optionally keep **Start Asset Studio automatically when signing in** checked to register the self-healing background service (current user, 5-minute watchdog, no admin required).
+3. Launch **Asset Studio** from the Start Menu or Desktop shortcut. On first run it creates `%LOCALAPPDATA%\AssetStudio\config.yaml` with a random access token, auto-detects ComfyUI Desktop's input/output folders if installed, and opens your browser already signed in.
+4. Install and open [ComfyUI Desktop](https://www.comfy.org/download) (default `http://127.0.0.1:8188`). If ComfyUI is not running yet, Asset Studio still opens and shows a setup guide until ComfyUI responds.
+
+To build the Windows installer locally on Windows (requires Bun and Inno Setup 6, e.g. `winget install -e --id JRSoftware.InnoSetup`):
+
+```powershell
+bun run build:windows
+```
+
+This writes `dist/asset-studio.exe`, `dist/AssetStudio-dev-Setup.exe`, and `dist/SHA256SUMS-windows.txt`.
+
+### Option 2: Self-healing background service (`service.ps1`)
+
+The bundled `scripts/windows/service.ps1` manages Asset Studio as a per-user Windows Scheduled Task (at sign-in + 5-minute watchdog, no admin needed) and can optionally keep `tailscale serve` and `cloudflared` running via `%LOCALAPPDATA%\AssetStudio\service.env` (see `.env.example`):
+
+```powershell
+.\scripts\windows\service.ps1 install   # register scheduled task + start now
+.\scripts\windows\service.ps1 status    # show API health, ComfyUI state, tailnet/tunnel, task, logs
+.\scripts\windows\service.ps1 restart   # stop and restart cleanly
+.\scripts\windows\service.ps1 uninstall # remove scheduled task and stop background processes
+```
+
+### Option 3: Docker Compose
+
+If you prefer running Asset Studio in Docker Desktop (loopback-only on `http://127.0.0.1:8790`, reaching host ComfyUI via `host.docker.internal:8188`):
+
+```powershell
+Copy-Item .env.example .env
+Copy-Item config.example.yaml config.yaml
+# Put a 43+ char random base64url token in config.yaml, and optionally set ASSET_STUDIO_IMAGE in .env
+docker compose up -d --build
+```
+
+To expose Asset Studio through a Cloudflare Tunnel sidecar, set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and start with `docker compose --profile tunnel up -d`.
+
 ## On a phone
 
 Open `https://win-main.tail6948f.ts.net` on a phone in the tailnet. Below 1024 pixels the page shows Create,
@@ -60,9 +101,10 @@ use a phone connected to Tailscale and sign in through the browser or installed 
 
 ## Download and verify a batch from an agent
 
-For a token-based deployment, set `ASSET_STUDIO_TOKEN` and give the client an existing
-destination directory. Python 3.8 or newer is sufficient. On a WorkOS deployment, save and verify
-the batch from the Queue in Asset Studio.
+Set `ASSET_STUDIO_TOKEN` to an access token (or, on a WorkOS deployment, a dedicated API token configured via
+`ASSET_STUDIO_API_TOKENS` or `api_tokens` in `config.yaml`) and give the client an existing destination
+directory. Python 3.8 or newer is sufficient. Unauthenticated API calls return `401` with
+`WWW-Authenticate: Bearer realm="Asset Studio"`.
 
 ```bash
 python3 scripts/download-batch.py "$ASSET_STUDIO_URL" "$BATCH_ID" ./downloads

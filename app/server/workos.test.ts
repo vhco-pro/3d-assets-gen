@@ -85,3 +85,40 @@ test("WorkOS mode accepts only verified, allowlisted users and rejects legacy cr
     dirs.cleanup();
   }
 });
+
+test("WorkOS mode advertises Bearer auth on 401 and accepts dedicated API tokens while still rejecting the legacy token", async () => {
+  const apiToken = "k".repeat(43);
+  const dirs = testDirs({
+    apiTokens: [apiToken],
+    workos: {
+      clientId: "client_fixture",
+      redirectUri,
+      sessionSecret: "z".repeat(43),
+      allowedEmails,
+    },
+  });
+  const server = createServer(dirs.config, { tracker: false });
+  const request = (path: string, init?: RequestInit): Promise<Response> =>
+    fetch(new URL(path, server.url), { redirect: "manual", ...init });
+  try {
+    const unauth = await request("/api/jobs");
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get("www-authenticate")).toBe('Bearer realm="Asset Studio"');
+    expect(((await unauth.json()) as { error: string }).error).toContain("Authorization: Bearer");
+
+    // Legacy config.token is still refused in WorkOS mode
+    const legacy = await request("/api/jobs", { headers: { authorization: `Bearer ${TEST_TOKEN}` } });
+    expect(legacy.status).toBe(401);
+    expect(legacy.headers.get("www-authenticate")).toBe('Bearer realm="Asset Studio"');
+
+    // Dedicated API token succeeds for agent API calls (case-insensitive Bearer scheme)
+    expect((await request("/api/jobs", { headers: { authorization: `Bearer ${apiToken}` } })).status).toBe(200);
+    expect((await request("/api/jobs", { headers: { authorization: `bearer ${apiToken}` } })).status).toBe(200);
+
+    // Browser token sign-in remains disabled in WorkOS mode
+    expect((await request("/api/session", { method: "POST", body: JSON.stringify({ token: apiToken }) })).status).toBe(405);
+  } finally {
+    await server.stop();
+    dirs.cleanup();
+  }
+});

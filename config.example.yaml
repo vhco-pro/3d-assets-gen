@@ -1,0 +1,13 @@
+# Asset Studio configuration template for Docker Compose.
+# Copy to config.yaml and replace `token` with a 43+ character base64url secret, e.g.:
+#   bun -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+listen: 0.0.0.0:8790
+comfyui_url: http://host.docker.internal:8188
+data_dir: /data
+comfy_input_dir: /comfy/input
+comfy_output_dir: /comfy/output
+token: REPLACE_WITH_43_CHAR_RANDOM_BASE64URL_TOKEN_HERE
+# Optional dedicated Bearer tokens for agents / scripts (also works when WorkOS is enabled):
+# api_tokens:
+#   - REPLACE_WITH_SEPARATE_43_CHAR_RANDOM_BASE64URL_API_TOKEN
+retention_days: 7

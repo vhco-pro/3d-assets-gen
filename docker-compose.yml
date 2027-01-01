@@ -1,0 +1,44 @@
+services:
+  asset-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Set ASSET_STUDIO_IMAGE in .env to a released GHCR image/digest to pull instead of building locally.
+    image: ${ASSET_STUDIO_IMAGE:-asset-studio:local}
+    container_name: asset-studio
+    user: "65532:65532"
+    restart: unless-stopped
+    read_only: true
+    mem_limit: 1g
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      # Loopback-only on the host: safe for local browser, Tailscale Serve, and cloudflared.
+      - "127.0.0.1:${ASSET_STUDIO_PORT:-8790}:8790"
+    tmpfs:
+      - /tmp
+    volumes:
+      # Persistent SQLite DB, finished GLBs, source images, and WAV takes.
+      - asset-studio-data:/data
+      - ${ASSET_STUDIO_CONFIG:-./config.yaml}:/config/config.yaml:ro
+      - ${COMFY_INPUT_DIR:-./comfy/input}:/comfy/input
+      - ${COMFY_OUTPUT_DIR:-./comfy/output}:/comfy/output
+    extra_hosts:
+      # Allows reaching ComfyUI running natively on the host at http://host.docker.internal:8188.
+      - "host.docker.internal:host-gateway"
+
+  # Optional Cloudflare Tunnel sidecar (start with: docker compose --profile tunnel up -d).
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    container_name: asset-studio-cloudflared
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    command: ["tunnel", "--no-autoupdate", "run"]
+    depends_on:
+      - asset-studio
+
+volumes:
+  asset-studio-data:

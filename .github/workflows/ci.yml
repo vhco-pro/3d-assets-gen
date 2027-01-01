@@ -104,3 +104,34 @@ jobs:
           DIGEST: ${{ steps.image.outputs.release-digest }}
           COMMIT: ${{ github.sha }}
         run: bash scripts/ci/release-record.sh
+
+  release-windows:
+    needs: [version, release]
+    if: ${{ needs.version.outputs.tagged == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - name: Build Windows installer
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: pwsh -File scripts/windows/build-installer.ps1 -Version $env:VERSION -Commit $env:COMMIT
+      - name: Upload Windows release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: pwsh -File scripts/ci/release-windows.ps1 -Tag $env:TAG -Version $env:VERSION

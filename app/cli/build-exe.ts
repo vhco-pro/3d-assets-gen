@@ -31,7 +31,7 @@ function walk(dir: string): string[] {
 
 const embeddedPath = join(root, "app", "server", "embedded.ts");
 const original = readFileSync(embeddedPath, "utf8");
-const files = walk(dist).map((p) => relative(dist, p));
+const files = walk(dist).map((p) => relative(dist, p).replaceAll("\\", "/"));
 const lines = files.map((f, i) => `import f${String(i)} from "../../dist/web/${f}" with { type: "file" };`);
 lines.push("export const embedded: Record<string, string> = {");
 files.forEach((f, i) => lines.push(`  ${JSON.stringify(f)}: f${String(i)},`));

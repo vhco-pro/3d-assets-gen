@@ -6,5 +6,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["bun"]
   },
-  "include": ["scripts/phone/**/*.ts", "app/cli/report.ts"]
+  "include": ["scripts/phone/**/*.ts", "scripts/windows/**/*.ts", "app/cli/report.ts"]
 }

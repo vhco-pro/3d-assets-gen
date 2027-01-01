@@ -13,7 +13,8 @@
     "typecheck": "tsc -b --noEmit",
     "lint": "eslint .",
     "build:web": "vite build",
-    "build:exe": "bun app/cli/build-exe.ts"
+    "build:exe": "bun app/cli/build-exe.ts",
+    "build:windows": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-installer.ps1"
   },
   "dependencies": {
     "@google/model-viewer": "^4.4.0",

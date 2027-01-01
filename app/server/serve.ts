@@ -19,20 +19,24 @@ export async function isFakeComfy(url: string): Promise<boolean> {
   }
 }
 
-export async function startServer(config: Config): Promise<RunningServer> {
+export async function startServer(config: Config, opts: { localLaunchCode?: string; configPath?: string } = {}): Promise<RunningServer> {
   if (config.token === DEV_TOKEN && !(await isFakeComfy(config.comfyuiUrl))) {
     throw new Error("the development token only works against the fake ComfyUI; set a real token in config.yaml");
   }
   const assets = assetRoutes(config);
   const push = createPush({ dataDir: config.dataDir, token: config.token });
+  const comfy = new ComfyClient(config.comfyuiUrl);
   const routes: ExtraRoutes = {
     api: async (req, url, store) => (url.pathname.startsWith("/api/push/") ? push.route(req, url) : null) ?? assets.api?.(req, url, store) ?? null,
     page: pageRoute,
   };
   return createServer(config, {
+    ...(opts.localLaunchCode ? { localLaunchCode: opts.localLaunchCode } : {}),
+    ...(opts.configPath ? { configPath: opts.configPath } : {}),
+    onConfigUpdate: (next) => { comfy.baseUrl = next.comfyuiUrl.replace(/\/+$/, ""); },
     routes,
     tracker: (store) => {
-      const t = new Tracker({ store, config, comfy: new ComfyClient(config.comfyuiUrl), onDone: (job) => { void push.jobDone(job); } });
+      const t = new Tracker({ store, config, comfy, onDone: (job) => { void push.jobDone(job); } });
       t.start();
       return t;
     },
