@@ -5,7 +5,7 @@
 //   asset-studio restore-backup <file> [--config ...]
 //   asset-studio seed [--profile default|empty] [--reset] [--config ...]
 import { parseArgs } from "node:util";
-import { loadConfig, workosFromEnv } from "./config.ts";
+import { apiTokensFromEnv, ConfigError, loadConfig, workosFromEnv } from "./config.ts";
 import { databaseSchemaVersion, restoreBackup, SCHEMA_VERSION } from "./store.ts";
 import { createReporter } from "../cli/report.ts";
 
@@ -45,9 +45,15 @@ async function main(): Promise<number> {
     case "serve": {
       const { startServer } = await import("./serve.ts");
       const config = loadConfig(values.config);
+      const envApiTokens = apiTokensFromEnv(process.env);
+      const mergedApiTokens = [...new Set([...(config.apiTokens ?? []), ...envApiTokens])];
+      if (mergedApiTokens.length > 0) config.apiTokens = mergedApiTokens;
       const workos = workosFromEnv(process.env);
       if (workos) {
-        if (workos.sessionSecret === config.token) throw new Error("WorkOS requires a separate session secret");
+        if (workos.sessionSecret === config.token) throw new ConfigError("WorkOS requires a separate session secret");
+        if (mergedApiTokens.some((token) => token === config.token || token === workos.sessionSecret)) {
+          throw new ConfigError("API tokens must be separate from config.token and WORKOS_SESSION_SECRET in WorkOS mode");
+        }
         config.workos = workos;
       }
       const srv = await startServer(config);

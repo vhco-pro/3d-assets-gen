@@ -16,9 +16,10 @@ import { Switch } from "./components/ui/switch.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group.tsx";
 import { NotifySwitch, useNotifications } from "./notify.tsx";
-import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUERY, type Route, type Tab } from "./nav.ts";
+import { openedFromLibrary, pushAsset, readRoute, replaceUrl, tabHref, WIDE_QUERY, type Route, type Screen } from "./nav.ts";
 import { estimates, formatDuration } from "./queue.ts";
 import { Brand, DesktopShell, PhoneLibrary, PhoneShell } from "./Shell.tsx";
+import { TokensPage } from "./Tokens.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Voice, VoiceBatches } from "./Voice.tsx";
 
@@ -185,7 +186,7 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
   const assetJob = route.asset ? (done.find((j) => j.id === route.asset) ?? null) : null;
   const assetGone = route.asset !== null && !jobs.isPending && assetJob === null;
 
-  const goTab = (tab: Tab): void => {
+  const goTab = (tab: Screen): void => {
     replaceUrl(tabHref(tab));
     setRoute({ tab, asset: null });
     window.scrollTo(0, 0);
@@ -235,6 +236,8 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     let content: ReactNode;
     if (route.asset !== null) {
       content = assetJob ? <AssetPage job={assetJob} onLibrary={phoneLibrary} onRemix={() => { startRemix(assetJob); goTab("create"); }} /> : assetGone ? <AssetGone onLibrary={phoneLibrary} /> : <p className="text-muted-foreground">Loading…</p>;
+    } else if (route.tab === "tokens") {
+      content = <TokensPage onUnauthorised={onUnauthorised} />;
     } else if (route.tab === "voice") {
       content = <Voice available={health.data?.speech === true} onUnauthorised={onUnauthorised} />;
     } else if (route.tab === "queue") {
@@ -258,7 +261,7 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
     );
   }
 
-  const mode = route.tab === "voice" ? "voice" : route.tab === "queue" ? "batches" : "workspace";
+  const mode = route.tab === "voice" ? "voice" : route.tab === "queue" ? "batches" : route.tab === "tokens" ? "tokens" : "workspace";
   const dialog = preview ?? (assetJob ? { job: assetJob, opener: null } : null);
   return (
     <>
@@ -273,6 +276,15 @@ function Studio({ onUnauthorised }: { onUnauthorised: () => void }): ReactNode {
         settings={<div className="workspace-notifications" data-testid="notifications"><NotifySwitch n={notifications} /></div>}
       >
         {mode !== "workspace" && banners}
+        {mode === "tokens" && (
+          <section className="grid w-full max-w-3xl gap-5">
+            <div className="workspace-intro">
+              <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>API tokens</h1>
+              <p>Create and revoke Bearer tokens for agents and CLI download clients.</p>
+            </div>
+            <TokensPage onUnauthorised={onUnauthorised} />
+          </section>
+        )}
         {mode === "voice" && (
           <section className="grid w-full max-w-3xl gap-5">
             <h1 id="workspace-title" className="workspace-title" tabIndex={-1}>Voice</h1>
