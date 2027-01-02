@@ -77,8 +77,8 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
   const signInMessage = workos
     ? "Sign in with WorkOS or send an Authorization: Bearer <token> header."
     : "Sign in with the access token or send an Authorization: Bearer <token> header.";
-  const store = openStore(config.dataDir);
   const tokenStore = createTokenStore(config.dataDir, now);
+  const store = openStore(config.dataDir);
   const trusted = opts.trustedPeers ?? defaultTrustedPeers();
   const limiter = new FailureLimiter(now);
   const tracker = opts.tracker ? opts.tracker(store) : null;
@@ -92,13 +92,14 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
   }
 
   function authorised(req: Request): boolean {
-    const bearer = readBearerToken(req);
-    if (bearer !== null) {
+    if (req.headers.has("authorization")) {
+      const bearer = readBearerToken(req);
+      if (bearer === null) return false;
       let matched = false;
       for (const candidate of bearerTokens) {
         if (sameSecret(bearer, candidate)) matched = true;
       }
-      if (matched || tokenStore.verify(bearer)) return true;
+      return matched || tokenStore.verify(bearer);
     }
     return hasSession(req);
   }
@@ -174,6 +175,11 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
       return presentedCredentials(req) ? failed() : unauthorised(signInMessage);
     }
 
+    const tokenMatch = /^\/api\/tokens\/([^/]+)$/.exec(path);
+    if ((path === "/api/tokens" || tokenMatch) && req.headers.has("authorization")) {
+      return err(403, "Sign in to Asset Studio in your browser to manage API tokens.");
+    }
+
     if (path === "/api/tokens" && req.method === "GET") {
       return Response.json(
         {
@@ -200,11 +206,15 @@ export function createServer(config: Config, opts: ServerOptions = {}): RunningS
         throw e;
       }
     }
-    const tokenMatch = /^\/api\/tokens\/([^/]+)$/.exec(path);
     if (tokenMatch && req.method === "DELETE") {
       const id = tokenMatch[1] ?? "";
       if (!UUID.test(id)) return err(404, "No such API token.");
-      return tokenStore.revoke(id) ? new Response(null, { status: 204 }) : err(404, "No such API token.");
+      try {
+        return tokenStore.revoke(id) ? new Response(null, { status: 204 }) : err(404, "No such API token.");
+      } catch (e) {
+        if (e instanceof TokenStoreError) return err(e.status, e.message);
+        throw e;
+      }
     }
 
     if (path === "/api/batches" && req.method === "POST") return createBatch(req, { store, config, now, speechReady: tracker?.speechReady?.() ?? false, structuredSpeechReady: tracker?.structuredSpeechReady?.() ?? false });

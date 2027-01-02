@@ -60,10 +60,13 @@ use a phone connected to Tailscale and sign in through the browser or installed 
 
 ## Download and verify a batch from an agent
 
-Set `ASSET_STUDIO_TOKEN` to an access token—or, on a WorkOS deployment, create a dedicated Bearer token
-in **API tokens** in Asset Studio (or configure `ASSET_STUDIO_API_TOKENS` / `api_tokens` in `config.yaml`)—and
-give the client an existing destination directory. Python 3.8 or newer is sufficient. Unauthenticated API
-calls return `401` with `WWW-Authenticate: Bearer realm="Asset Studio"`.
+Sign in to Asset Studio in your browser and open **API tokens** to create or revoke agent credentials.
+Managed tokens work with both access-token and WorkOS sign-in. Operators can also configure static
+Bearer tokens through `ASSET_STUDIO_API_TOKENS` or `api_tokens` in `config.yaml`.
+
+Set `ASSET_STUDIO_TOKEN` to the Bearer token and give the client an existing destination directory.
+Python 3.8 or newer is sufficient. Unauthenticated API calls return `401` with
+`WWW-Authenticate: Bearer realm="Asset Studio"`.
 
 ```bash
 python3 scripts/download-batch.py "$ASSET_STUDIO_URL" "$BATCH_ID" ./downloads
